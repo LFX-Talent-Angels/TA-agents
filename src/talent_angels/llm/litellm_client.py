@@ -189,8 +189,12 @@ class LiteLLMClient:
         *,
         reasoning_enabled: bool = False,
         completion_fn: CompletionFn | None = None,
+        credentials: Mapping[str, object] | None = None,
     ) -> None:
         self.model = model
+        #: api_key / api_base / api_version for this client alone (a profile's own model), so
+        #: nothing per-user has to be written into the process environment.
+        self._credentials = dict(credentials or {})
         self.reasoning_enabled = reasoning_enabled
         if completion_fn is None:
             ensure_local_model_cost_map()
@@ -222,6 +226,7 @@ class LiteLLMClient:
             kwargs["api_key"] = api_key
         if api_base:
             kwargs["api_base"] = api_base
+        kwargs.update(self._credentials)
         if tools:
             # OpenAI-shaped tools only. Do not send tool_choice="auto": some
             # OpenRouter upstreams (Nvidia) parse that as a named function call

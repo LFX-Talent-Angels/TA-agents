@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from talent_angels.memory.paths import default_runlog_path
+from talent_angels.memory.paths import current_user, default_runlog_path
 from talent_angels.runlog.models import RunLogRecord
 
 
@@ -20,6 +20,8 @@ def runlog_path() -> Path:
     ``/reset-all`` erases rather than wherever the process was launched.
     """
     raw = os.environ.get("RUNLOG_PATH", "").strip()
+    if current_user():  # one shared file would hold every profile's questions
+        return default_runlog_path()
     return Path(raw).expanduser() if raw else default_runlog_path()
 
 

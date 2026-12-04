@@ -18,6 +18,8 @@ from pydantic import BaseModel
 
 from talent_angels.api.chat import add_chat_routes
 from talent_angels.api.llm_settings import add_settings_routes
+from talent_angels.api.llm_state import answer_mode, llm_client
+from talent_angels.api.profiles import add_profile_routes
 from talent_angels.api.schemas import (
     SESSION_ID_PATTERN,
     DiscoverRequest,
@@ -52,6 +54,7 @@ from talent_angels.engine.jobs import (
     start_job,
 )
 from talent_angels.env import load_local_dotenv
+from talent_angels.identity import IdentityMiddleware
 from talent_angels.llm.factory import get_answer_mode, get_llm_client
 from talent_angels.llm.stub_client import StubLLMClient
 from talent_angels.memory.erase import erase_session
@@ -94,6 +97,8 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
     app.state.registry = registry or default_suite_registry()
     # What the shell exported before any `.env` is read: it wins over the files (and says so).
     app.state.shell_env = set(os.environ)
+    app.state.user_llm = {}  # profile id -> (llm.env mtime, client); see api/llm_state.py
+    app.add_middleware(IdentityMiddleware)
     origins = _cors_origins()
     if origins:
         app.add_middleware(
@@ -114,7 +119,7 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
             except Exception:  # noqa: BLE001 — health must not raise
                 reachable = False
             suites.append(SuiteHealth(name=name, reachable=reachable))
-        client = getattr(app.state, "llm_client", None)
+        client = llm_client(app) if hasattr(app.state, "llm_client") else None
         provider = str(getattr(client, "provider", "none"))
         return HealthResponse(
             status="ok" if suites and all(s.reachable for s in suites) else "degraded",
@@ -223,6 +228,7 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
         )
 
     add_chat_routes(app)
+    add_profile_routes(app)
     add_settings_routes(app)
     return app
 
@@ -305,10 +311,10 @@ def _handle(
         outcome = run_turn(
             registry=app.state.registry,
             suite_override=payload.suite,
-            llm_client=app.state.llm_client,
+            llm_client=llm_client(app),
             question=payload.question,
             kind=payload.kind,
-            answer_mode=app.state.answer_mode,
+            answer_mode=answer_mode(app),
             force_locate=force_locate,
             force_capability=force_capability,
             bound_node=bound_node,

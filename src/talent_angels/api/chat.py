@@ -19,12 +19,15 @@ from fastapi import FastAPI, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 
 from talent_angels.api import chat_log
+from talent_angels.api.llm_state import llm_client
 from talent_angels.api.schemas import MAX_QUESTION_CHARS, SESSION_ID_PATTERN, UsageInfo
 from talent_angels.assistant import TurnOutcome, run_turn
 from talent_angels.assistant.llm_call import PHRASING_STAGES, collect_stages
 from talent_angels.assistant.turn import persist_turn_record, with_extra_stages
 from talent_angels.contracts import AgentResult
+from talent_angels.identity import auth_mode
 from talent_angels.llm.protocol import TurnCancelled, bind_cancel
+from talent_angels.memory.paths import current_user
 from talent_angels.query_details import write_query_details
 from talent_angels.session.commands import UnknownCommand, parse_command
 from talent_angels.session.copy import COMMANDS_BLOCK, STOPPED, WEB_HELP_TEXT
@@ -124,7 +127,7 @@ def _make_runner(app: FastAPI, outcomes: list[tuple[TurnOutcome, str]], thread_i
     ) -> TurnOutcome:
         outcome = run_turn(
             registry=app.state.registry,
-            llm_client=app.state.llm_client,
+            llm_client=llm_client(app),
             question=question,
             answer_mode="structured",  # the kernel phrases the facts, as in the terminal
             bound_node=bound_node,
@@ -151,6 +154,15 @@ def _command_name(text: str) -> str | None:
 
 def _refusal(app: FastAPI, request: Request, text: str) -> str | None:
     """Why this line may not run here, or None."""
+    try:
+        parsed = parse_command(text)
+    except UnknownCommand:
+        parsed = None
+    if parsed and parsed.name == "model" and parsed.argument and auth_mode() == "local":
+        return (
+            "Switching the model by number changes the whole server. "
+            "Use Settings, Model: it is yours alone."
+        )
     if admin_allowed(request):
         return None
     try:
@@ -208,7 +220,7 @@ def add_chat_routes(app: FastAPI) -> None:
         outcomes: list[tuple[TurnOutcome, str]] = []
         cancel = threading.Event()
         cancels = app.state.chat_cancels
-        cancels[turn_state.session_id] = cancel
+        cancels[(current_user(), turn_state.session_id)] = cancel
         try:
             with collect_stages() as stages, capture_outputs() as captured:
                 bind_cancel(cancel)  # this request's thread has its own context copy
@@ -216,14 +228,14 @@ def add_chat_routes(app: FastAPI) -> None:
                     turn_state,
                     payload.text,
                     runner=_make_runner(app, outcomes, turn_state.session_id),
-                    llm_client=app.state.llm_client,
+                    llm_client=llm_client(app),
                     registry=app.state.registry,
                 )
         except TurnCancelled:
             # Nothing is saved: the session stays as it was before this line.
             return done(ChatResponse(session_id=state.session_id, text=STOPPED, kind="command"))
         finally:
-            cancels.pop(turn_state.session_id, None)
+            cancels.pop((current_user(), turn_state.session_id), None)
         if cancel.is_set():
             # Stop arrived while the last call was already in flight: drop what it produced,
             # as the terminal does (the call may still count toward usage).
@@ -237,7 +249,7 @@ def add_chat_routes(app: FastAPI) -> None:
             persist_turn_record(outcome.record)
             write_query_details(outcome, question=question)
 
-        if reply.new_llm_client is not None:
+        if reply.new_llm_client is not None and current_user() is None:
             app.state.llm_client = reply.new_llm_client
             app.state.llm_error = None
         last = outcomes[-1][0] if outcomes else None
@@ -283,7 +295,7 @@ def add_chat_routes(app: FastAPI) -> None:
     @app.post("/v1/chat/{session_id}/cancel")
     def chat_cancel(session_id: str = Path(pattern=SESSION_ID_PATTERN)) -> dict[str, bool]:
         """Stop the turn running in this session; that turn replies with STOPPED."""
-        event = app.state.chat_cancels.get(session_id)
+        event = app.state.chat_cancels.get((current_user(), session_id))
         if event is None:
             return {"cancelled": False}
         event.set()

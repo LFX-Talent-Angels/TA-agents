@@ -224,7 +224,9 @@ def _dotenv_line(name: str, value: str) -> str:
     return f'{name}="{escaped}"'
 
 
-def save_settings(settings: Mapping[str, str], *, path: Path | None = None) -> Path:
+def save_settings(
+    settings: Mapping[str, str], *, path: Path | None = None, apply_env: bool = True
+) -> Path:
     """Replace the entire `llm.env` file atomically (mode 0600) and update `os.environ`."""
     if path is None:
         ensure_home()
@@ -249,6 +251,9 @@ def save_settings(settings: Mapping[str, str], *, path: Path | None = None) -> P
     finally:
         if temporary is not None:
             Path(temporary).unlink(missing_ok=True)
+
+    if not apply_env:  # a profile's own file: the process environment is shared, so it stays as is
+        return target
 
     # Clear stale provider extras / keys from earlier setups in the running process.
     for spec in all_providers().values():

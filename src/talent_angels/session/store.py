@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from talent_angels.contracts import AgentResult, NodeRef
-from talent_angels.memory.paths import default_sessions_dir
+from talent_angels.memory.paths import current_user, default_sessions_dir
 from talent_angels.session.models import (
     AreaChoice,
     LastBinding,
@@ -28,6 +28,8 @@ _BINDING = "binding.json"
 def sessions_dir() -> Path:
     """``TA_SESSIONS_DIR`` or ``<memory home>/sessions`` — never cwd-relative."""
     raw = os.environ.get("TA_SESSIONS_DIR", "").strip()
+    if current_user():  # a shared override would put every profile's conversations together
+        return default_sessions_dir()
     return Path(raw).expanduser() if raw else default_sessions_dir()
 
 

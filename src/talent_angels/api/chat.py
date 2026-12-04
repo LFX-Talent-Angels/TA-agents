@@ -1,0 +1,242 @@
+"""`POST /v1/chat`: the terminal chat (`ta-agent`) as an HTTP conversation.
+
+The same `session.kernel.handle_line` the TUI calls, with the same wiring (a turn runner,
+the live LLM client, the suite registry), so compare, successors, map, discover, roadmap, tag
+routing, pending yes/no, numbered picks and the slash commands all behave as in the terminal.
+Terminal-only replies get web equivalents: a key prompt or a model picker becomes ``request``.
+Global changes (a model switch, `/connect`, `/reset-all`, reading a server file) need the
+operator's opt-in and a loopback caller, see `admin_allowed`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from talent_angels.api.schemas import MAX_QUESTION_CHARS, SESSION_ID_PATTERN, UsageInfo
+from talent_angels.assistant import TurnOutcome, run_turn
+from talent_angels.assistant.llm_call import PHRASING_STAGES, collect_stages
+from talent_angels.assistant.turn import persist_turn_record, with_extra_stages
+from talent_angels.contracts import AgentResult
+from talent_angels.query_details import write_query_details
+from talent_angels.session.commands import UnknownCommand, parse_command
+from talent_angels.session.copy import COMMANDS_BLOCK
+from talent_angels.session.kernel import handle_line
+from talent_angels.session.route import Routed
+from talent_angels.session.route import route as route_plain
+from talent_angels.session.router import route_line
+from talent_angels.session.slash import capture_outputs
+from talent_angels.session.store import load_session, new_session, save_session, session_exists
+
+LOOPBACK = {"127.0.0.1", "::1"}
+
+#: Slash commands whose effect is global to the server (the model, the key, every profile).
+_ADMIN_COMMANDS = {"model", "connect", "reset-all"}
+#: Commands that read a path on the server's disk.
+_FILE_COMMANDS = {"discover", "tag"}
+
+
+def admin_allowed(request: Request) -> bool:
+    """Operator opt-in (`TA_SETTINGS_ENABLED=1`) and a direct loopback caller.
+
+    A forwarded request (a proxy on this machine) is not loopback for this purpose.
+    """
+    if os.environ.get("TA_SETTINGS_ENABLED") != "1":
+        return False
+    if "x-forwarded-for" in request.headers or "forwarded" in request.headers:
+        return False
+    return request.client is not None and request.client.host in LOOPBACK
+
+
+REFUSED_ADMIN = (
+    "That changes this server's configuration, so it is off here. The operator can allow it "
+    "with TA_SETTINGS_ENABLED=1, and only from the same machine."
+)
+REFUSED_FILES = (
+    "Reading a file or folder on the server is off here. Use the Market list screen to paste "
+    "a list, or ask the operator to allow it with TA_SETTINGS_ENABLED=1 (same machine only)."
+)
+
+
+class ChatRequest(BaseModel):
+    session_id: str | None = Field(default=None, pattern=SESSION_ID_PATTERN)
+    text: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+
+
+class ChatResponse(BaseModel):
+    session_id: str
+    #: Markdown, as the terminal prints it.
+    text: str
+    kind: Literal["chat", "command", "capability"]
+    capability: str | None = None
+    #: The engine's own dict when a capability or slash command ran (map, discover, ...).
+    output: dict[str, Any] | None = None
+    results: list[AgentResult] = []
+    pending_count: int = 0
+    bound_label: str | None = None
+    source_note: str | None = None
+    #: Names (not paths) of the files a capability wrote under the server's TA home.
+    files: list[str] = []
+    usage: UsageInfo | None = None
+    #: "login": ask for the key in the settings dialog. "model_pick": open the model picker.
+    request: Literal["login", "model_pick"] | None = None
+
+
+class CommandInfo(BaseModel):
+    name: str
+    args: str
+    description: str
+
+
+_COMMAND_LINE = re.compile(
+    r"^- `/(?P<name>[\w-]+)(?: (?P<args>[^`]*))?`(?: or `/\w+`)? — (?P<desc>.*)$"
+)
+
+
+def command_list() -> list[CommandInfo]:
+    """The slash commands, read from the same text as `/help` so the two cannot drift."""
+    out: list[CommandInfo] = []
+    for line in COMMANDS_BLOCK.splitlines():
+        m = _COMMAND_LINE.match(line)
+        if m and m["name"] != "quit":
+            out.append(CommandInfo(name=m["name"], args=m["args"] or "", description=m["desc"]))
+    return out
+
+
+def _make_runner(app: FastAPI, outcomes: list[tuple[TurnOutcome, str]], thread_id: str) -> Any:
+    def runner(
+        question: str,
+        *,
+        bound_node: Any = None,
+        bound_nodes: Any = None,
+        force_capability: Any = None,
+        area: Any = None,
+        suite: Any = None,
+    ) -> TurnOutcome:
+        outcome = run_turn(
+            registry=app.state.registry,
+            llm_client=app.state.llm_client,
+            question=question,
+            answer_mode="structured",  # the kernel phrases the facts, as in the terminal
+            bound_node=bound_node,
+            bound_nodes=bound_nodes,
+            force_capability=force_capability,
+            persist=False,
+            area=area,
+            suite_override=suite,
+            thread_id=thread_id,
+        )
+        outcomes.append((outcome, question))
+        return outcome
+
+    return runner
+
+
+def _refusal(app: FastAPI, request: Request, text: str) -> str | None:
+    """Why this line may not run here, or None."""
+    if admin_allowed(request):
+        return None
+    try:
+        parsed = parse_command(text)
+    except UnknownCommand:
+        return None
+    if parsed is not None:
+        if parsed.name in _ADMIN_COMMANDS:
+            return REFUSED_ADMIN
+        if parsed.name in _FILE_COMMANDS:
+            return REFUSED_FILES
+        return None
+    if route_line(text).kind == "map":
+        peek = route_plain(text, available=app.state.registry.available)
+        if isinstance(peek, Routed) and (peek.call.capability == "tag" or peek.file):
+            return REFUSED_FILES
+    return None
+
+
+def add_chat_routes(app: FastAPI) -> None:
+    @app.get("/v1/chat/commands", response_model=list[CommandInfo])
+    def chat_commands() -> list[CommandInfo]:
+        return command_list()
+
+    @app.post("/v1/chat", response_model=ChatResponse)
+    def chat(payload: ChatRequest, request: Request) -> ChatResponse:
+        if payload.session_id:
+            if not session_exists(payload.session_id):
+                raise HTTPException(
+                    status_code=404, detail=f"unknown session {payload.session_id!r}"
+                )
+            try:
+                state = load_session(payload.session_id)
+            except (OSError, ValueError) as exc:
+                raise HTTPException(status_code=409, detail="the session is unreadable") from exc
+        else:
+            state = new_session()
+
+        refused = _refusal(app, request, payload.text)
+        if refused is not None:
+            return ChatResponse(
+                session_id=state.session_id, text=refused, kind="command", pending_count=0
+            )
+
+        turn_state = state.model_copy(deep=True)
+        outcomes: list[tuple[TurnOutcome, str]] = []
+        with collect_stages() as stages, capture_outputs() as captured:
+            reply = handle_line(
+                turn_state,
+                payload.text,
+                runner=_make_runner(app, outcomes, turn_state.session_id),
+                llm_client=app.state.llm_client,
+                registry=app.state.registry,
+            )
+        save_session(turn_state, update_last=False)
+
+        phrasing = [s for s in stages if s.stage in PHRASING_STAGES]
+        for index, (outcome, question) in enumerate(outcomes):
+            if index == len(outcomes) - 1:
+                outcome.record = with_extra_stages(outcome.record, phrasing)
+            persist_turn_record(outcome.record)
+            write_query_details(outcome, question=question)
+
+        if reply.new_llm_client is not None:
+            app.state.llm_client = reply.new_llm_client
+            app.state.llm_error = None
+        last = outcomes[-1][0] if outcomes else None
+        shown = captured[-1] if captured else None
+        kind: Literal["chat", "command", "capability"] = (
+            "capability"
+            if shown
+            else "command"
+            if payload.text.lstrip().startswith("/")
+            else "chat"
+        )
+        return ChatResponse(
+            session_id=turn_state.session_id,
+            text=reply.text,
+            kind=kind,
+            capability=shown.name if shown else (last.capability if last else None),
+            output=shown.data if shown else None,
+            results=[r for o, _ in outcomes for r in o.results],
+            pending_count=reply.pending_count,
+            bound_label=reply.bound_label,
+            source_note=reply.source_note,
+            files=[name for c in captured for name in c.files],
+            usage=(
+                UsageInfo(
+                    gen_ai=last.record.gen_ai,
+                    cost_usd=last.record.cost_usd,
+                    graph=last.record.graph,
+                    tools=last.record.tools,
+                )
+                if last
+                else None
+            ),
+            request="login"
+            if reply.request_key
+            else "model_pick"
+            if reply.request_model_pick
+            else None,
+        )

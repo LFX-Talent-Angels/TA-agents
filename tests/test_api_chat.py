@@ -317,3 +317,20 @@ def test_stop_cancels_the_running_turn_and_nothing_is_saved(
     worker.join(10)
     assert result["text"] == "Stopped. Nothing was written." and result["session_id"] == sid
     assert client.post(f"/v1/chat/{sid}/cancel").json() == {"cancelled": False}  # nothing running
+
+
+def test_a_stop_that_arrives_as_the_turn_finishes_still_drops_the_result(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from talent_angels.api import chat as chat_module
+    from talent_angels.session.kernel import ChatReply
+
+    sid = client.post("/v1/sessions").json()["session_id"]
+
+    def finishes(state: object, text: str, **kwargs: object) -> ChatReply:
+        client.post(f"/v1/chat/{sid}/cancel")  # Stop lands while the last call is in flight
+        return ChatReply(text="an answer that must not be kept")
+
+    monkeypatch.setattr(chat_module, "handle_line", finishes)
+    body = client.post("/v1/chat", json={"text": "x", "session_id": sid}).json()
+    assert body["text"] == "Stopped. Nothing was written."

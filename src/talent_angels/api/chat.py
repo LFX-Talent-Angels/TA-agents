@@ -224,6 +224,10 @@ def add_chat_routes(app: FastAPI) -> None:
             return done(ChatResponse(session_id=state.session_id, text=STOPPED, kind="command"))
         finally:
             cancels.pop(turn_state.session_id, None)
+        if cancel.is_set():
+            # Stop arrived while the last call was already in flight: drop what it produced,
+            # as the terminal does (the call may still count toward usage).
+            return done(ChatResponse(session_id=state.session_id, text=STOPPED, kind="command"))
         save_session(turn_state, update_last=False)
 
         phrasing = [s for s in stages if s.stage in PHRASING_STAGES]

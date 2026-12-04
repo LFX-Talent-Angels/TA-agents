@@ -12,19 +12,22 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 
+from talent_angels.api import chat_log
 from talent_angels.api.schemas import MAX_QUESTION_CHARS, SESSION_ID_PATTERN, UsageInfo
 from talent_angels.assistant import TurnOutcome, run_turn
 from talent_angels.assistant.llm_call import PHRASING_STAGES, collect_stages
 from talent_angels.assistant.turn import persist_turn_record, with_extra_stages
 from talent_angels.contracts import AgentResult
+from talent_angels.llm.protocol import TurnCancelled, bind_cancel
 from talent_angels.query_details import write_query_details
 from talent_angels.session.commands import UnknownCommand, parse_command
-from talent_angels.session.copy import COMMANDS_BLOCK
+from talent_angels.session.copy import COMMANDS_BLOCK, STOPPED, WEB_HELP_TEXT
 from talent_angels.session.kernel import handle_line
 from talent_angels.session.route import Routed
 from talent_angels.session.route import route as route_plain
@@ -77,6 +80,8 @@ class ChatResponse(BaseModel):
     output: dict[str, Any] | None = None
     results: list[AgentResult] = []
     pending_count: int = 0
+    #: What this reply asks for: "choice" (a numbered list to pick from) or "confirm" (yes/no).
+    pending: Literal["choice", "confirm"] | None = None
     bound_label: str | None = None
     source_note: str | None = None
     #: Names (not paths) of the files a capability wrote under the server's TA home.
@@ -136,6 +141,14 @@ def _make_runner(app: FastAPI, outcomes: list[tuple[TurnOutcome, str]], thread_i
     return runner
 
 
+def _command_name(text: str) -> str | None:
+    try:
+        parsed = parse_command(text)
+    except UnknownCommand:
+        return None
+    return parsed.name if parsed else None
+
+
 def _refusal(app: FastAPI, request: Request, text: str) -> str | None:
     """Why this line may not run here, or None."""
     if admin_allowed(request):
@@ -158,6 +171,9 @@ def _refusal(app: FastAPI, request: Request, text: str) -> str | None:
 
 
 def add_chat_routes(app: FastAPI) -> None:
+    # session id -> the Event that stops its running turn (HTTP's Esc)
+    app.state.chat_cancels = {}
+
     @app.get("/v1/chat/commands", response_model=list[CommandInfo])
     def chat_commands() -> list[CommandInfo]:
         return command_list()
@@ -176,22 +192,38 @@ def add_chat_routes(app: FastAPI) -> None:
         else:
             state = new_session()
 
+        def done(response: ChatResponse) -> ChatResponse:
+            chat_log.append(response.session_id, payload.text, response.model_dump(mode="json"))
+            return response
+
         refused = _refusal(app, request, payload.text)
         if refused is not None:
-            return ChatResponse(
-                session_id=state.session_id, text=refused, kind="command", pending_count=0
+            return done(ChatResponse(session_id=state.session_id, text=refused, kind="command"))
+        if _command_name(payload.text) == "help":
+            return done(
+                ChatResponse(session_id=state.session_id, text=WEB_HELP_TEXT, kind="command")
             )
 
         turn_state = state.model_copy(deep=True)
         outcomes: list[tuple[TurnOutcome, str]] = []
-        with collect_stages() as stages, capture_outputs() as captured:
-            reply = handle_line(
-                turn_state,
-                payload.text,
-                runner=_make_runner(app, outcomes, turn_state.session_id),
-                llm_client=app.state.llm_client,
-                registry=app.state.registry,
-            )
+        cancel = threading.Event()
+        cancels = app.state.chat_cancels
+        cancels[turn_state.session_id] = cancel
+        try:
+            with collect_stages() as stages, capture_outputs() as captured:
+                bind_cancel(cancel)  # this request's thread has its own context copy
+                reply = handle_line(
+                    turn_state,
+                    payload.text,
+                    runner=_make_runner(app, outcomes, turn_state.session_id),
+                    llm_client=app.state.llm_client,
+                    registry=app.state.registry,
+                )
+        except TurnCancelled:
+            # Nothing is saved: the session stays as it was before this line.
+            return done(ChatResponse(session_id=state.session_id, text=STOPPED, kind="command"))
+        finally:
+            cancels.pop(turn_state.session_id, None)
         save_session(turn_state, update_last=False)
 
         phrasing = [s for s in stages if s.stage in PHRASING_STAGES]
@@ -213,30 +245,49 @@ def add_chat_routes(app: FastAPI) -> None:
             if payload.text.lstrip().startswith("/")
             else "chat"
         )
-        return ChatResponse(
-            session_id=turn_state.session_id,
-            text=reply.text,
-            kind=kind,
-            capability=shown.name if shown else (last.capability if last else None),
-            output=shown.data if shown else None,
-            results=[r for o, _ in outcomes for r in o.results],
-            pending_count=reply.pending_count,
-            bound_label=reply.bound_label,
-            source_note=reply.source_note,
-            files=[name for c in captured for name in c.files],
-            usage=(
-                UsageInfo(
-                    gen_ai=last.record.gen_ai,
-                    cost_usd=last.record.cost_usd,
-                    graph=last.record.graph,
-                    tools=last.record.tools,
-                )
-                if last
-                else None
-            ),
-            request="login"
-            if reply.request_key
-            else "model_pick"
-            if reply.request_model_pick
-            else None,
+        return done(
+            ChatResponse(
+                session_id=turn_state.session_id,
+                text=reply.text,
+                kind=kind,
+                capability=shown.name if shown else (last.capability if last else None),
+                output=shown.data if shown else None,
+                results=[r for o, _ in outcomes for r in o.results],
+                pending_count=reply.pending_count,
+                pending=reply.pending,
+                bound_label=reply.bound_label,
+                source_note=reply.source_note,
+                files=[name for c in captured for name in c.files],
+                usage=(
+                    UsageInfo(
+                        gen_ai=last.record.gen_ai,
+                        cost_usd=last.record.cost_usd,
+                        graph=last.record.graph,
+                        tools=last.record.tools,
+                    )
+                    if last
+                    else None
+                ),
+                request="login"
+                if reply.request_key
+                else "model_pick"
+                if reply.request_model_pick
+                else None,
+            )
         )
+
+    @app.post("/v1/chat/{session_id}/cancel")
+    def chat_cancel(session_id: str = Path(pattern=SESSION_ID_PATTERN)) -> dict[str, bool]:
+        """Stop the turn running in this session; that turn replies with STOPPED."""
+        event = app.state.chat_cancels.get(session_id)
+        if event is None:
+            return {"cancelled": False}
+        event.set()
+        return {"cancelled": True}
+
+    @app.get("/v1/chat/{session_id}/turns")
+    def chat_turns(session_id: str = Path(pattern=SESSION_ID_PATTERN)) -> list[dict[str, Any]]:
+        """Every turn of a conversation with its full reply, so a reload can draw it again."""
+        if not session_exists(session_id):
+            raise HTTPException(status_code=404, detail=f"unknown session {session_id!r}")
+        return chat_log.read(session_id)

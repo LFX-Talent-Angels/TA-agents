@@ -117,3 +117,41 @@ NO_MODEL_NOTICE = (
     "No model connected: every capability still works, deterministically. "
     "/connect adds your own LLM."
 )
+
+
+# --- The web chat's variant of /help -------------------------------------------------------
+# Derived from the terminal text, so the two cannot drift: the terminal keeps no Esc-only
+# wording out, the web drops what only a terminal has (/quit, /exit, the Esc key, a local path).
+_QUIT_LINE = "- `/quit` or `/exit` — leave\n"
+_FILES_SENTENCE = (
+    "write the full result as files under your TA home, `outputs/` (JSON, and a web page "
+    "to open in a browser)"
+)
+_ESC_SENTENCE = "Press `esc` while a question or a long command is running to stop it.\n\n"
+
+
+def _web_commands_block() -> str:
+    block = COMMANDS_BLOCK
+    for old, new in (
+        (_QUIT_LINE, ""),
+        (
+            _FILES_SENTENCE,
+            "show the result here and keep the full result as files (JSON, and a web page) in "
+            "your own folder on the server",
+        ),
+        (
+            _ESC_SENTENCE,
+            "Press Stop while a question or a long command is running to stop it.\n\n",
+        ),
+    ):
+        if old not in block:  # the terminal copy changed: fail loudly, never ship stale text
+            raise RuntimeError(f"web help no longer matches the terminal copy: {old[:40]!r}")
+        block = block.replace(old, new)
+    return block
+
+
+WEB_COMMANDS_BLOCK = _web_commands_block()
+WEB_HELP_TEXT = (
+    f"{HELP_INTRO}\n\n{WEB_COMMANDS_BLOCK}\n\n"
+    "Type a job title, ask about essential skills, or pick a numbered choice."
+)

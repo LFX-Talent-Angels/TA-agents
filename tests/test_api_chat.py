@@ -68,12 +68,16 @@ def test_a_plain_turn_returns_text_results_and_a_session(client: TestClient) -> 
     assert client.get(f"/v1/sessions/{first['session_id']}/history").status_code == 200
 
 
-def test_slash_help_is_the_terminal_help(client: TestClient) -> None:
-    from talent_angels.session.copy import COMMANDS_BLOCK
+def test_web_help_drops_what_only_a_terminal_has(client: TestClient) -> None:
+    from talent_angels.session.copy import COMMANDS_BLOCK, HELP_TEXT
 
     body = client.post("/v1/chat", json={"text": "/help"}).json()
-    assert body["kind"] == "command"
-    assert "/map NAME" in body["text"] and COMMANDS_BLOCK.splitlines()[0].strip("*") in body["text"]
+    text = body["text"]
+    assert body["kind"] == "command" and "`/map NAME" in text and "`/successors" in text
+    assert "/quit" not in text and "/exit" not in text and "esc" not in text.lower()
+    assert "TA home" not in text and "your own folder on the server" in text
+    # the terminal's own text is untouched
+    assert "`/quit` or `/exit`" in COMMANDS_BLOCK and "Press `esc`" in HELP_TEXT
 
 
 def test_an_unknown_command_is_answered_not_raised(client: TestClient) -> None:
@@ -256,3 +260,60 @@ def test_azure_ai_and_free_text_presets_are_accepted(admin: TestClient) -> None:
     assert (
         admin.put("/v1/settings/llm", json={"provider": "openai"}).status_code == 422
     )  # no key anywhere
+
+
+# --- history, cancel ---------------------------------------------------------------------
+
+
+def test_a_reloaded_conversation_gets_every_turn_with_its_structured_result(
+    client: TestClient,
+) -> None:
+    first = client.post("/v1/chat", json={"text": "/map software developer --depth 1"}).json()
+    sid = first["session_id"]
+    client.post("/v1/chat", json={"text": "/help", "session_id": sid})
+    client.post("/v1/chat", json={"text": "software developer", "session_id": sid})
+    turns = client.get(f"/v1/chat/{sid}/turns").json()
+    assert [t["text"] for t in turns] == [
+        "/map software developer --depth 1",
+        "/help",
+        "software developer",
+    ]
+    assert {"nodes", "edges"} <= set(turns[0]["response"]["output"])  # the graph can be redrawn
+    assert turns[1]["response"]["kind"] == "command"
+    assert client.get("/v1/chat/nope123/turns").status_code == 404
+    client.delete(f"/v1/sessions/{sid}")  # erasing the session erases its log
+    assert client.get(f"/v1/chat/{sid}/turns").status_code == 404
+
+
+def test_stop_cancels_the_running_turn_and_nothing_is_saved(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    import time
+
+    from talent_angels.api import chat as chat_module
+    from talent_angels.llm.protocol import check_cancelled
+
+    started = threading.Event()
+
+    def slow(*args: object, **kwargs: object) -> None:
+        started.set()
+        for _ in range(200):  # up to ~10 s, stopping at the first look after the cancel
+            check_cancelled()
+            time.sleep(0.05)
+        raise AssertionError("the turn was never cancelled")
+
+    monkeypatch.setattr(chat_module, "handle_line", slow)
+    sid = client.post("/v1/sessions").json()["session_id"]
+    result: dict[str, object] = {}
+    worker = threading.Thread(
+        target=lambda: result.update(
+            client.post("/v1/chat", json={"text": "x", "session_id": sid}).json()
+        )
+    )
+    worker.start()
+    assert started.wait(5)
+    assert client.post(f"/v1/chat/{sid}/cancel").json() == {"cancelled": True}
+    worker.join(10)
+    assert result["text"] == "Stopped. Nothing was written." and result["session_id"] == sid
+    assert client.post(f"/v1/chat/{sid}/cancel").json() == {"cancelled": False}  # nothing running

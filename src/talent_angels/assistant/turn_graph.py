@@ -61,6 +61,7 @@ from talent_angels.skills.locate import locate
 from talent_angels.skills.locate.areas import Area, AreaRequest, area_summary, search_area
 from talent_angels.skills.locate.explore import explore
 from talent_angels.skills.locate.rank import _near_pref_label, group_and_sort_locate
+from talent_angels.suites.by_id import IdLookupSuite
 from talent_angels.suites.measured import MeasuredSuite
 from talent_angels.suites.protocol import SuiteTools
 from talent_angels.suites.registry import SuiteRegistry, UnknownSuiteError
@@ -149,7 +150,8 @@ def _bound_for_suite(
 
 
 def _served_from_cache(suite: object) -> bool:
-    return isinstance(suite, CachedSuite) and suite.hits > 0
+    inner = suite.inner if isinstance(suite, IdLookupSuite) else suite
+    return isinstance(inner, CachedSuite) and inner.hits > 0
 
 
 def locate_one(

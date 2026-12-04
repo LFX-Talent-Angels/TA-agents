@@ -1813,3 +1813,37 @@ def test_multi_suite_goal_writes_once_not_last_wins() -> None:
         handle_line(state, "set my goal to software developer", runner=runner)
         assert mock_goal.call_count == 1
         assert mock_goal.call_args.args[0].id == esco_node.id
+
+
+def test_a_reply_says_what_it_asks_for_and_a_pick_does_not_keep_asking(tmp_path: Path) -> None:
+    """`pending_count` is the options still open; `pending` is what this reply wants."""
+    from talent_angels.session.kernel import handle_line
+
+    suite = RecordingFakeSuite(
+        ambiguous_nodes=[_occ(1, "software developer"), _occ(2, "web developer")]
+    )
+    runner = _runner_for(suite)
+    state = new_session()
+
+    listed = handle_line(state, "developer", runner=runner)
+    assert listed.pending == "choice" and listed.pending_count == 2
+    number = next(c.number for c in state.pending if c.node.pref_label == "software developer")
+
+    picked = handle_line(state, str(number), runner=runner)
+    assert picked.pending is None, "a pick does not ask again"
+    assert picked.pending_count == 2, "the other number can still be picked"
+    assert handle_line(state, "/help", runner=runner).pending is None
+    assert handle_line(state, "/reset", runner=runner).pending is None
+
+
+def test_a_waiting_yes_no_is_reported_as_a_confirm(tmp_path: Path) -> None:
+    from talent_angels.session.kernel import handle_line
+
+    state = new_session()
+    state.pending_call = {
+        "capability": "tag",
+        "input": {"path": "x", "no_llm": False},
+        "engine": "1",
+    }
+    reply = handle_line(state, "no", runner=_runner_for(RecordingFakeSuite()))
+    assert reply.pending is None  # answered: nothing is waiting any more

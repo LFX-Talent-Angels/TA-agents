@@ -152,6 +152,10 @@ class ChatReply:
     source_note: str | None = None  # e.g. "ESCO" only for map facts
     bound_label: str | None = None
     pending_count: int = 0
+    #: What *this* reply asks the user for: "choice" (it just offered a numbered list) or
+    #: "confirm" (a yes/no is waiting). `pending_count` stays the number of options still open,
+    #: which survives a pick so the user can pick another; this field does not.
+    pending: Literal["choice", "confirm"] | None = None
     # Set by /model. The caller owns the client for the process lifetime, so a
     # switch has to travel back out rather than be applied in here.
     new_llm_client: LLMClient | None = None
@@ -177,6 +181,29 @@ class TurnRunner(Protocol):
 
 
 def handle_line(
+    state: SessionState,
+    text: str,
+    *,
+    runner: TurnRunner,
+    llm_client: LLMClient | None = None,
+    registry: SuiteRegistry | None = None,
+    on_capability: Callable[[], None] | None = None,
+) -> ChatReply:
+    """One line in, one reply out, and what the reply asks for (`ChatReply.pending`)."""
+    listed_before = state.pending  # a new list object means this turn made a new list
+    reply = _handle_line_core(
+        state, text, runner=runner, llm_client=llm_client, registry=registry,
+        on_capability=on_capability,
+    )  # fmt: skip
+    asks: Literal["choice", "confirm"] | None = None
+    if state.pending_call is not None:
+        asks = "confirm"
+    elif state.pending and state.pending is not listed_before:
+        asks = "choice"
+    return replace(reply, pending=asks)
+
+
+def _handle_line_core(
     state: SessionState,
     text: str,
     *,

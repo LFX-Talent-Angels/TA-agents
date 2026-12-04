@@ -109,6 +109,52 @@ def node_ref(node: TaxonomyNode, suite: str) -> NodeRef:
 _node_ref = node_ref
 
 
+#: Kinds that name a tool or an activity, not a job. A job-like query ("chef") can match one of
+#: them by label ("Chef" the software) and the suite then returns that alone, even when an
+#: occupation matches at least as well by alias.
+_TOOL_KINDS = frozenset({"software", "task", "tool", "technology"})
+
+
+class _Merged:
+    """Candidates and notes from two searches, in the order they should be offered."""
+
+    def __init__(
+        self,
+        candidates: Sequence[SearchCandidate],
+        evidence: Sequence[str],
+        warnings: Sequence[str],
+    ) -> None:
+        self.candidates = candidates
+        self.evidence = evidence
+        self.warnings = warnings
+
+
+def _occupation_first(suite: SearchableSuite, text: str, result: SearchResult) -> SearchResult:
+    """When the best hit is a tool or task, offer an occupation that matches as well ahead of it.
+
+    A suite whose first hit is not an occupation is searched once more for occupations only; if
+    that finds one at least as confident, it leads and the tool hit follows. A job-like title
+    never resolves to a tool silently. The suite keeps its own ambiguity warnings.
+    """
+    top = result.candidates[0] if result.candidates else None
+    if top is None or top.node.kind.casefold() not in _TOOL_KINDS:
+        return result
+    try:
+        jobs = suite.search_nodes(text, kind="occupation")
+    except Exception:  # noqa: BLE001 - a suite that cannot filter by kind keeps its first answer
+        return result
+    lead = jobs.candidates[0] if jobs.candidates else None
+    if lead is None or lead.confidence < top.confidence:
+        return result
+    seen = {c.node.id for c in jobs.candidates}
+    rest = [c for c in result.candidates if c.node.id not in seen]
+    return _Merged(
+        [*jobs.candidates, *rest],
+        [*jobs.evidence, *result.evidence],
+        list(dict.fromkeys([*jobs.warnings, *result.warnings])),
+    )
+
+
 def locate(
     suite: SearchableSuite, suite_name: str, text: str, *, kind: str | None = None
 ) -> AgentResult:
@@ -118,6 +164,8 @@ def locate(
     stays agnostic to how each suite implementation names itself.
     """
     result = suite.search_nodes(text, kind=kind)
+    if kind is None:
+        result = _occupation_first(suite, text, result)
 
     nodes = [_node_ref(candidate.node, suite_name) for candidate in result.candidates]
     confidence = result.candidates[0].confidence if result.candidates else None

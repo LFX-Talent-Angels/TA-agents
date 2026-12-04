@@ -26,7 +26,7 @@ DISABLED = (
     "TA_SETTINGS_ENABLED=1, and only requests from the same machine are accepted."
 )
 #: Everything the settings page can write; used to clear the process before reloading `.env`.
-_ANSWER_MODES = ("structured", "model")
+_ANSWER_MODES = ("structured", "natural")
 
 
 class LlmSettingsIn(BaseModel):

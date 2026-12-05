@@ -15,9 +15,10 @@ import csv
 import io
 import re
 from pathlib import Path
+from typing import Any
 
 import yaml
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from talent_angels.tagging.models import Document, SourceRow
 from talent_angels.tagging.readers.base import ReaderError
@@ -125,35 +126,51 @@ def _sniff_delimiter(sample: str) -> str:
         return ","
 
 
-def _read_csv_rows(path: Path) -> list[list[str]]:
-    text = path.read_text(encoding="utf-8-sig")
+def decode_csv(data: bytes) -> tuple[str, str]:
+    """(text, encoding): UTF-8 (with or without BOM), else Excel's Windows default."""
+    try:
+        return data.decode("utf-8-sig"), "utf-8-sig" if data[:3] == b"\xef\xbb\xbf" else "utf-8"
+    except UnicodeDecodeError:
+        return data.decode("cp1252"), "cp1252"
+
+
+def csv_records(text: str) -> tuple[list[list[str]], str]:
+    """Every record, blank ones included, and the delimiter sniffed from the first line."""
     if not text.strip():
-        return []
+        return [], ","
     delimiter = _sniff_delimiter(text.splitlines()[0])
-    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-    return [row for row in reader if any(cell.strip() for cell in row)]
+    return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)), delimiter
 
 
-def _read_xlsx_rows(path: Path, overrides: dict[str, str]) -> list[list[str]]:
+def pick_sheet(workbook: Workbook, overrides: dict[str, str]) -> Any:
+    """The sheet that is read (and tagged): `tag.yaml`'s `table.sheet`, else the first."""
+    name = overrides.get("sheet")
+    return workbook[name] if name and name in workbook.sheetnames else workbook.worksheets[0]
+
+
+#: (1-based sheet row or CSV record number, cells) of every non-empty row.
+Rows = list[tuple[int, list[str]]]
+
+
+def _read_csv_rows(path: Path) -> Rows:
+    records, _ = csv_records(decode_csv(path.read_bytes())[0])
+    return [(n, row) for n, row in enumerate(records, 1) if any(cell.strip() for cell in row)]
+
+
+def _read_xlsx_rows(path: Path, overrides: dict[str, str]) -> Rows:
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
-        sheet_name = overrides.get("sheet")
-        sheet = (
-            workbook[sheet_name]
-            if sheet_name and sheet_name in workbook.sheetnames
-            else workbook.worksheets[0]
-        )
-        rows: list[list[str]] = []
-        for row in sheet.iter_rows(values_only=True):
+        rows: Rows = []
+        for n, row in enumerate(pick_sheet(workbook, overrides).iter_rows(values_only=True), 1):
             cells = ["" if value is None else str(value) for value in row]
             if any(cell.strip() for cell in cells):
-                rows.append(cells)
+                rows.append((n, cells))
         return rows
     finally:
         workbook.close()
 
 
-def _rows_for(path: Path, overrides: dict[str, str]) -> list[list[str]] | None:
+def _rows_for(path: Path, overrides: dict[str, str]) -> Rows | None:
     suffix = path.suffix.lower()
     try:
         if suffix == ".csv":
@@ -183,14 +200,14 @@ class TableReader:
         rows = _rows_for(path, overrides)
         if not rows:
             return False
-        return _find_column(rows[0], "text", _TEXT_ALIASES, overrides) is not None
+        return _find_column(rows[0][1], "text", _TEXT_ALIASES, overrides) is not None
 
     def read(self, path: Path) -> Document:
         overrides = _table_overrides(path, strict=True)
         rows = _rows_for(path, overrides)
         if not rows:
             raise ReaderError(f"{path}: empty or unreadable table")
-        header, *data_rows = rows
+        (_, header), *data_rows = rows
 
         col_id = _find_column(header, "id", _ID_ALIASES, overrides)
         col_parent = _find_column(header, "parent", _PARENT_ALIASES, overrides)
@@ -200,9 +217,10 @@ class TableReader:
             raise ReaderError(f"{path}: no text/description column found")
 
         row_ids: set[str] = {_ROOT_ID}
-        pending: list[tuple[str, str | None, str, str]] = []  # row_id, parent_id, text, label
+        # row_id, parent_id, text, label, source_row
+        pending: list[tuple[str, str | None, str, str, int]] = []
 
-        for index, row in enumerate(data_rows, start=1):
+        for index, (source_row, row) in enumerate(data_rows, start=1):
             text = _cell(row, col_text)
             if not text:
                 continue
@@ -212,21 +230,21 @@ class TableReader:
             if row_id in row_ids:
                 raise ReaderError(f"{path}: duplicate row id {row_id!r}")
             row_ids.add(row_id)
-            pending.append((row_id, parent_id, text, label))
+            pending.append((row_id, parent_id, text, label, source_row))
 
-        for row_id, parent_id, _text, _label in pending:
+        for row_id, parent_id, *_ in pending:
             if parent_id is not None and parent_id not in row_ids:
                 raise ReaderError(f"{path}: row {row_id} has an unknown parent {parent_id!r}")
 
         _check_no_cycles(
-            {row_id: parent_id for row_id, parent_id, _t, _l in pending if parent_id is not None},
+            {row_id: parent_id for row_id, parent_id, *_ in pending if parent_id is not None},
             path,
         )
 
         source_rows: list[SourceRow] = [
             SourceRow(row_id=_ROOT_ID, parent_id=None, label="root", text=path.stem, order=0)
         ]
-        for order, (row_id, parent_id, text, label) in enumerate(pending, start=1):
+        for order, (row_id, parent_id, text, label, source_row) in enumerate(pending, start=1):
             source_rows.append(
                 SourceRow(
                     row_id=row_id,
@@ -234,6 +252,7 @@ class TableReader:
                     label=label,
                     text=text,
                     order=order,
+                    source_row=source_row,
                 )
             )
 

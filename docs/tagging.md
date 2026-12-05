@@ -143,6 +143,39 @@ Outcome" rows differently from "Assessment Criteria" rows), write a
 `kinds`/`include_kinds`/`routing` keys it needs — same mechanism CONOCER's own
 overrides use.
 
+## From the web app (tag projects over HTTP)
+
+The app uploads a file, the same `tag` job tags it, the user edits the table, and the files are
+downloaded. Nothing new decides a tag: edits go through the review loop below (`apply_decisions`,
+`.ta-tag/ledger.jsonl` + `reviews.jsonl`), with the same actions. Server code:
+`api/tag_projects.py` (routes) and `tagging/projects.py` (storage and checks). Requests and
+responses are listed in [interfaces.md](interfaces.md#tag-projects-the-web-apps-tag-workbench).
+
+- Needs `TA_JOBS_ENABLED=1`. "Search again" (`retry`/`reject`) also needs
+  `TA_JOBS_ALLOW_MODEL=1`; so does a first run with the model.
+- A project is `<tag root>/<profile id or "shared">/<12-char id>/`: `inputs/input.<ext>`,
+  `project.json` (owner, original filename, size, sha256, created), and for xlsx/csv a `tag.yaml`
+  with `base_profile: generic`. It is an ordinary project: the CLI can run it too.
+- Accepted: `.xlsx` (no macros, at most 2,000 zip parts and 100 MB unpacked), `.csv` (UTF-8, or
+  Windows-1252 with a warning; 50,000 rows) and `.json` (an export a reader knows), 10 MB at most.
+- Start the first run with no `limit`, `rows` or `profile`: a save rebuilds the whole project.
+- A rebuild keeps the taxonomies and the model-or-not of the answers already in the ledger, so it
+  never redoes rows with weaker or different settings. If the answers came from a model and model
+  jobs are now off, the decisions are saved and the files stay `stale`.
+- A rebuild of 100 cached rows takes about 0.2 s (fake graph), so it is a normal job.
+
+### Your file + tag columns
+
+Every table run (CLI too) also writes `out/<doc>-with-tags.xlsx` or `.csv`: the original with
+**Tag**, **Tag id** and **Status** per taxonomy to the right of the last used column, on the sheet
+that was read. Status is Accepted, Accepted by you, Changed by you, Needs review, Partial, Gap or
+Gap (you). CSV keeps its delimiter and encoding. JSON exports get no such copy.
+
+openpyxl cannot round-trip everything: charts may be redrawn or simplified, and images, shapes,
+form controls, slicers, sparklines, threaded comments and some pivot tables can be lost. The
+upload response (`losses`) and the file list (`notes`) say which apply to that file, and the
+original is always downloadable unchanged.
+
 ## Prerequisites
 
 - Docker Neo4j running, loaded with the taxonomy suite(s) you want (see the

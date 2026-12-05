@@ -24,6 +24,7 @@ from talent_angels.memory.erase import erase_all
 from talent_angels.memory.paths import bind_user, current_user, user_home, users_root
 from talent_angels.memory.profile import _card_line, _rewrite, read_user_profile
 from talent_angels.session.store import sessions_dir
+from talent_angels.tagging.projects import erase_owner as erase_projects
 
 META = "profile.json"
 
@@ -183,6 +184,7 @@ def add_profile_routes(app: FastAPI) -> None:
         finally:
             bind_user(previous)
         shutil.rmtree(user_home(profile_id), ignore_errors=True)
+        erase_projects(profile_id)  # uploads live under TA_TAG_ROOT, not in the profile folder
         app.state.user_llm.pop(profile_id, None)
         return {"id": profile_id, "erased": True}
 

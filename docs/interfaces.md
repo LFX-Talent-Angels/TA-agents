@@ -94,6 +94,21 @@ curl -s -X POST localhost:8000/v1/jobs/<id>/cancel
 - Cancel is cooperative: the run stops at its next progress tick (an in-flight model call
   finishes first). The ledger is append-only, so a rerun resumes where it stopped.
 
+### Tag projects (the web app's tag workbench)
+
+All of these need `TA_JOBS_ENABLED=1` (else `403`). With `TA_AUTH_MODE=local` send `X-TA-User`;
+another profile's project is `404`. `GET /v1/health` reports `jobs_enabled` and
+`jobs_allow_model`.
+
+| Endpoint | Does |
+| --- | --- |
+| `POST /v1/tag/projects?filename=a.xlsx` | Body: the raw file, `Content-Type: application/octet-stream`. `201` `{id, filename, kind, sheets, columns, rows, losses, warnings, path}`. `413` too large, `415` wrong type, `422` unreadable. |
+| `POST /v1/jobs` | First run: `{"capability":"tag","input":{"path":"<path>","no_llm":true}}`; poll `GET /v1/jobs/{id}` until `status` is not `running`. |
+| `GET /v1/tag/projects/{id}/rows` | `offset`, `limit` (≤500), `suite`, `verdict` (`accepted`, `review`, `partial`, `gap`, `changed`), `q`. `{id, filename, suites, total, offset, limit, rows}`; a row is `{row_id, unit_key, source_row, text, context, taxonomies}`, and per taxonomy `{verdict, status, tags, alternatives, covers, missing_skill, base_fp, changed_by_you, retry_pending}`. Tags appear when the job ends. |
+| `POST /v1/tag/projects/{id}/decisions` | `{"decisions":[{unit_key, suite, action, base_fp, alt_index?, alt_ids?, hint?}]}`, at most 500. `action`: `approve`, `use_alt`, `mark_gap`, `use_my_tag` (node id in `hint`), `retry`, `reject`. Returns `{applied, warnings, unapplied, rows, job}` and starts the rebuild (`job`). `409`: a job is running, nothing saved. `422`: retry without model jobs. |
+| `GET /v1/tag/projects/{id}/files` | `{files:[{kind, filename, size, time, stale, notes}], job_input}`. `job_input` re-runs the rebuild with `POST /v1/jobs` if one failed. |
+| `GET /v1/tag/projects/{id}/files/{kind}` | `kind`: `original`, `tagged`, `review`, `gaps`. A client never sends a path. |
+
 ## Chat commands
 
 Type them in `ta-agent`. Each prints a few lines (counts, the top items) and **writes the full

@@ -11,14 +11,15 @@ Guardrails for `tag` (the HTTP API has no auth): `path` must resolve inside the 
 runs twice: when the job starts and again in the worker right before the tag runner gets the path.
 Starting a job over HTTP also needs `TA_JOBS_ENABLED=1` (see `api/app.py`); MCP is a local stdio
 process and is not gated.
-shortcut: no upload; add a multipart endpoint that writes into tag_root()/uploads/<job id>/ when a
-remote UI needs it (python-multipart is not a dependency).
+Uploads from the web app are projects under the tag root (`tagging/projects.py`); one with an
+owner can only be run by that owner.
 """
 
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import os
 import re
 import threading
@@ -142,10 +143,32 @@ def _inside_root(relative: str, what: str) -> Path:
     return resolved
 
 
+def _someone_elses(path: Path) -> bool:
+    """Inside an uploaded project that another profile owns."""
+    root = tag_root()
+    for folder in (path, *path.parents):
+        if folder == root:
+            break
+        try:
+            meta = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict) and "owner" in meta and meta["owner"] != current_user():
+            return True
+    return False
+
+
+def busy() -> bool:
+    """A job of this process is still running."""
+    return any(thread.is_alive() for thread in list(_threads.values()))
+
+
 def _checked_tag(inp: TagRequest) -> TagRequest:
     from talent_angels.tagging.profile import builtin_profile_names
 
     path = _inside_root(inp.path, "path")
+    if _someone_elses(path):
+        raise ValueError("path must be an existing path inside the tag root")
     profile = inp.profile
     if profile is not None and profile not in builtin_profile_names():
         profile = str(_inside_root(profile, "profile"))
@@ -171,7 +194,7 @@ def start_job(capability: str, payload: Mapping[str, Any], *, registry: SuiteReg
     with _lock:
         # shortcut: one job at a time for the whole process, whoever owns it. Upgrade to a
         # per-profile limit when several people tag at once.
-        if any(t.is_alive() for t in _threads.values()):
+        if busy():
             raise JobBusy("a job is already running in this process")
         job_id = uuid.uuid4().hex
         event = threading.Event()

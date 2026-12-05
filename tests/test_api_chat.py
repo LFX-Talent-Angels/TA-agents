@@ -12,7 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from talent_angels.api.app import create_app
-from talent_angels.api.chat import command_list
+from talent_angels.api.chat import command_list, path_output, web_text
+from talent_angels.contracts import AgentResult, NodeRef
 from talent_angels.session.commands import _NAME_MAP
 from tests.fakes.suite import fake_registry
 
@@ -336,3 +337,33 @@ def test_a_stop_that_arrives_as_the_turn_finishes_still_drops_the_result(
     monkeypatch.setattr(chat_module, "handle_line", finishes)
     body = client.post("/v1/chat", json={"text": "x", "session_id": sid}).json()
     assert body["text"] == "Stopped. Nothing was written."
+
+
+def test_web_text_drops_server_paths_and_keeps_the_rest() -> None:
+    text = "3 items\n- 0 links\n- json: /tmp/out/d.json\nhtml: /tmp/x.html\nnext: json: data"
+    assert web_text(text) == "3 items\n- 0 links\nnext: json: data"
+
+
+def _occupation(suite: str, label: str) -> NodeRef:
+    return NodeRef(
+        id=f"{suite}:occupation:{label}", suite=suite, source=suite,
+        source_id=f"urn:{label}", kind="occupation", pref_label=label,
+    )  # fmt: skip
+
+
+def test_a_plain_path_question_gets_the_capability_shape() -> None:
+    ok = AgentResult(
+        capability="pathfind", suite="esco",
+        nodes=[_occupation("esco", "web developer"), _occupation("esco", "software developer")],
+        warnings=["ranked:route-rank-v1", "route_scores:"],
+    )  # fmt: skip
+    missing = AgentResult(capability="pathfind", suite="sfia", nodes=[])
+    out = path_output([ok, missing])
+    assert out is not None
+    assert (out["start"], out["target"]) == ("web developer", "software developer")
+    assert (
+        out["suites"]["esco"]["status"] == "ok" and out["suites"]["sfia"]["status"] == "not_found"
+    )
+    assert "route_scores:" not in out["suites"]["esco"]["warnings"]
+    assert path_output([missing]) is None
+    assert path_output([AgentResult(capability="locate", suite="esco")]) is None

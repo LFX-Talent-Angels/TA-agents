@@ -33,6 +33,7 @@ from talent_angels.query_details import write_query_details
 from talent_angels.session.commands import UnknownCommand, parse_command
 from talent_angels.session.copy import COMMANDS_BLOCK, STOPPED, WEB_HELP_TEXT
 from talent_angels.session.kernel import handle_line
+from talent_angels.session.pathfind_view import pathfind_data
 from talent_angels.session.route import Routed
 from talent_angels.session.route import route as route_plain
 from talent_angels.session.router import route_line
@@ -106,6 +107,30 @@ class CommandInfo(BaseModel):
 _COMMAND_LINE = re.compile(
     r"^- `/(?P<name>[\w-]+)(?: (?P<args>[^`]*))?`(?: or `/\w+`)? — (?P<desc>.*)$"
 )
+
+
+#: A line naming a file the server wrote (`json: /path`): the web gets names in `files` instead.
+_SERVER_FILE_LINE = re.compile(r"^\s*(?:[-*]\s+)?(?:json|html): /\S*\s*$\n?", re.M)
+
+
+def web_text(text: str) -> str:
+    """The terminal reply without server paths, which mean nothing in a browser."""
+    return _SERVER_FILE_LINE.sub("", text).rstrip()
+
+
+def path_output(results: list[AgentResult]) -> dict[str, Any] | None:
+    """A plain path question answered by the assistant, in `POST /v1/capabilities/pathfind`'s
+    shape, so the app can draw it like `/roadmap`. None when no pathfind ran."""
+    cards = {r.suite: pathfind_data(r) for r in results if r.capability == "pathfind"}
+    ok: Any = next((c for c in cards.values() if c["status"] == "ok"), None)
+    if ok is None:
+        return None
+    return {
+        "start": ok["start"]["label"],
+        "target": ok["target"]["label"],
+        "suites": cards,
+        "meaning": "skill gap and routes from the taxonomy graph; not advice",
+    }
 
 
 def command_list() -> list[CommandInfo]:
@@ -257,6 +282,7 @@ def add_chat_routes(app: FastAPI) -> None:
             app.state.llm_error = None
         last = outcomes[-1][0] if outcomes else None
         shown = captured[-1] if captured else None
+        results = [r for o, _ in outcomes for r in o.results]
         kind: Literal["chat", "command", "capability"] = (
             "capability"
             if shown
@@ -267,11 +293,11 @@ def add_chat_routes(app: FastAPI) -> None:
         return done(
             ChatResponse(
                 session_id=turn_state.session_id,
-                text=reply.text,
+                text=web_text(reply.text),
                 kind=kind,
                 capability=shown.name if shown else (last.capability if last else None),
-                output=shown.data if shown else None,
-                results=[r for o, _ in outcomes for r in o.results],
+                output=shown.data if shown else path_output(results),
+                results=results,
                 pending_count=reply.pending_count,
                 pending=reply.pending,
                 bound_label=reply.bound_label,

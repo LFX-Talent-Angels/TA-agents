@@ -110,7 +110,9 @@ _COMMAND_LINE = re.compile(
 
 
 #: A line naming a file the server wrote (`json: /path`): the web gets names in `files` instead.
-_SERVER_FILE_LINE = re.compile(r"^\s*(?:[-*]\s+)?(?:json|html): /\S*\s*$\n?", re.M)
+_SERVER_FILE_LINE = re.compile(
+    r"^\s*(?:[-*]\s+)?[a-z]+: /\S.*\.(?:json|html|xlsx|csv|md)\s*$\n?", re.M
+)
 
 
 def web_text(text: str) -> str:

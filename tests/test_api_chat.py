@@ -340,7 +340,8 @@ def test_a_stop_that_arrives_as_the_turn_finishes_still_drops_the_result(
 
 
 def test_web_text_drops_server_paths_and_keeps_the_rest() -> None:
-    text = "3 items\n- 0 links\n- json: /tmp/out/d.json\nhtml: /tmp/x.html\nnext: json: data"
+    paths = "- json: /tmp/d.json\nhtml: /tmp/x.html\n- xlsx: /a b/d.xlsx"
+    text = f"3 items\n- 0 links\n{paths}\nnext: json: data"
     assert web_text(text) == "3 items\n- 0 links\nnext: json: data"
 
 

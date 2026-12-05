@@ -274,3 +274,15 @@ def test_learning_questions_that_look_like_advice_still_run(
 def test_the_echo_hides_an_empty_list_default() -> None:
     call = Call(capability="discover", input={"items": [{"item": "SQL"}], "picks": []})
     assert "picks" not in echo(call, by="keyword")
+
+
+def test_web_replies_say_what_was_done_in_plain_words() -> None:
+    from talent_angels.engine.registry import Call
+    from talent_angels.session.slash import web_echo
+
+    call = Call(capability="discover", input={"items": [{"item": "SQL"}, {"item": "Python"}]})
+    assert web_echo(call, by="keyword") == "Mapped 2 items."
+    call = Call(capability="successors", input={"skill": "SQL"})
+    assert web_echo(call, by="model") == (
+        "Looked up what comes after SQL. Your model chose this; it wrote none of the result."
+    )

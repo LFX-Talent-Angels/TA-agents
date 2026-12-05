@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from typing import Any
+from typing import Any, Literal
 
 from talent_angels.llm.protocol import (
     LLMError,
@@ -22,8 +23,32 @@ from talent_angels.llm.protocol import (
 
 DEFAULT_MAX_TOKENS = 1024
 LOCAL_MODEL_COST_MAP_ENV = "LITELLM_LOCAL_MODEL_COST_MAP"
+_THINKING_BUDGETS = {"low": 1024, "high": 4096}
+_log = logging.getLogger(__name__)
 
 CompletionFn = Callable[..., object]
+ReasoningEffort = Literal["none", "low", "high"]
+
+
+def reasoning_kwargs(model: str, effort: ReasoningEffort | str = "low") -> dict[str, object]:
+    """Return provider-specific reasoning kwargs proved safe in W1.1, or ``{}``."""
+    level = str(effort or "none").strip().lower()
+    if level == "none":
+        return {}
+    lowered = (model or "").strip().lower()
+    if lowered.startswith("openrouter/"):
+        return {"extra_body": {"reasoning": {"enabled": True}}}
+    if (lowered.startswith("azure_ai/") and "claude" in lowered) or lowered.startswith(
+        "anthropic/"
+    ):
+        budget = _THINKING_BUDGETS.get(level, 1024)
+        # Anthropic/Azure extended thinking rejects temperature=0 and requires max_tokens > budget.
+        return {
+            "thinking": {"type": "enabled", "budget_tokens": budget},
+            "temperature": 1,
+            "max_tokens": max(DEFAULT_MAX_TOKENS, budget + 1024),
+        }
+    return {}
 
 
 def ensure_local_model_cost_map() -> None:
@@ -196,6 +221,8 @@ class LiteLLMClient:
         #: nothing per-user has to be written into the process environment.
         self._credentials = dict(credentials or {})
         self.reasoning_enabled = reasoning_enabled
+        self._reasoning_lock = threading.Lock()
+        self._reasoning_rejected = False
         if completion_fn is None:
             ensure_local_model_cost_map()
             os.environ.setdefault("LITELLM_LOG", "ERROR")
@@ -232,20 +259,35 @@ class LiteLLMClient:
             # OpenRouter upstreams (Nvidia) parse that as a named function call
             # and return 400 "missing field `function`".
             kwargs["tools"] = tools
-        if self.reasoning_enabled and not tools:
-            # Reasoning extra_body plus tools has broken several OpenRouter
+
+        base_kwargs = dict(kwargs)
+        r_kwargs: dict[str, object] = {}
+        with self._reasoning_lock:
+            rejected = self._reasoning_rejected
+        if self.reasoning_enabled and not tools and not rejected:
+            # Reasoning parameters plus tools have broken several OpenRouter
             # providers; keep reasoning for plain completions only.
-            kwargs["extra_body"] = {"reasoning": {"enabled": True}}
+            r_kwargs = reasoning_kwargs(self.model, "low")
+            kwargs.update(r_kwargs)
 
         try:
             with quiet_stdio():
                 raw = self._completion(**kwargs)
         except Exception as first:
-            if "extra_body" in kwargs:
-                kwargs.pop("extra_body", None)
+            if r_kwargs:
+                with self._reasoning_lock:
+                    already_logged = self._reasoning_rejected
+                    self._reasoning_rejected = True
+                if not already_logged:
+                    _log.warning(
+                        "Provider rejected reasoning kwargs (%s) for %s; disabling for client: %s",
+                        ", ".join(sorted(r_kwargs)),
+                        self.model,
+                        first,
+                    )
                 try:
                     with quiet_stdio():
-                        raw = self._completion(**kwargs)
+                        raw = self._completion(**base_kwargs)
                 except Exception as exc:
                     raise LLMError(f"LiteLLM provider request failed: {exc}") from exc
             else:

@@ -17,6 +17,7 @@ from talent_angels.llm.litellm_client import (
     LiteLLMClient,
     _quiet_stdio,
     ensure_local_model_cost_map,
+    reasoning_kwargs,
 )
 from talent_angels.llm.protocol import DEFAULT_LLM_TIMEOUT_SECONDS
 from talent_angels.runlog import estimate_llm_cost_usd
@@ -427,3 +428,75 @@ def test_openrouter_transform_forwards_reasoning_extra_body() -> None:
     assert body["reasoning"] == {"enabled": True}
     assert body["usage"] == {"include": True}
     assert body["max_tokens"] == 16
+
+
+@pytest.mark.parametrize(
+    ("model", "effort", "expected"),
+    [
+        (
+            "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+            "low",
+            {"extra_body": {"reasoning": {"enabled": True}}},
+        ),
+        (
+            "azure_ai/claude-sonnet-4-6",
+            "low",
+            {
+                "thinking": {"type": "enabled", "budget_tokens": 1024},
+                "temperature": 1,
+                "max_tokens": 2048,
+            },
+        ),
+        (
+            "anthropic/claude-sonnet-4-6",
+            "high",
+            {
+                "thinking": {"type": "enabled", "budget_tokens": 4096},
+                "temperature": 1,
+                "max_tokens": 5120,
+            },
+        ),
+        ("openai/gpt-4o-mini", "low", {}),
+        ("gemini/gemini-2.5-flash", "low", {}),
+        ("ollama/llama3.2", "low", {}),
+        ("azure_ai/claude-sonnet-4-6", "none", {}),
+    ],
+)
+def test_reasoning_kwargs_per_provider(
+    model: str, effort: str, expected: dict[str, object]
+) -> None:
+    assert reasoning_kwargs(model, effort) == expected
+
+
+def test_reasoning_rejection_is_remembered_and_warned_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    def complete(**kwargs: object) -> dict[str, object]:
+        calls.append(dict(kwargs))
+        if "thinking" in kwargs:
+            raise RuntimeError("thinking unsupported")
+        return {
+            "model": "azure_ai/claude-sonnet-4-6",
+            "choices": [{"finish_reason": "stop", "message": {"content": "ok"}}],
+            "usage": {"prompt_tokens": 2, "completion_tokens": 1},
+        }
+
+    client = LiteLLMClient(
+        model="azure_ai/claude-sonnet-4-6",
+        reasoning_enabled=True,
+        completion_fn=complete,
+    )
+    with caplog.at_level("WARNING"):
+        first = client.complete([Message(role="user", content="one")])
+        second = client.complete([Message(role="user", content="two")])
+
+    assert first.text == "ok" and second.text == "ok"
+    # First turn: rejected with thinking, retried once without. Second turn: direct call, no retry.
+    assert len(calls) == 3
+    assert "thinking" in calls[0]
+    assert "thinking" not in calls[1] and calls[1]["temperature"] == 0
+    assert "thinking" not in calls[2] and calls[2]["temperature"] == 0
+    warnings = [r for r in caplog.records if "rejected reasoning" in r.message]
+    assert len(warnings) == 1

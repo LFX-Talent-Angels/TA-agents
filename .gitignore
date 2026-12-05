@@ -35,3 +35,4 @@ runlog.jsonl
 .claude/skills/
 .claude/worktrees/
 docs/session-notes-*.md
+evals-out/

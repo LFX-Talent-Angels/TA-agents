@@ -6,7 +6,8 @@ provider failure leaves here as :class:`~talent_angels.llm.LLMError`.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from time import perf_counter
@@ -19,6 +20,21 @@ from talent_angels.runlog import StageUsage
 PHRASING_STAGES = frozenset({"phrase", "synthesize"})
 
 _SINK: ContextVar[list[StageUsage] | None] = ContextVar("llm_stage_sink", default=None)
+_OBSERVERS_LOCK = threading.Lock()
+_OBSERVERS: list[Callable[[StageUsage], None]] = []
+
+
+@contextmanager
+def observe_stages(callback: Callable[[StageUsage], None]) -> Iterator[None]:
+    """Subscribe to every ``StageUsage`` recorded across threads (used by evals)."""
+    with _OBSERVERS_LOCK:
+        _OBSERVERS.append(callback)
+    try:
+        yield
+    finally:
+        with _OBSERVERS_LOCK:
+            if callback in _OBSERVERS:
+                _OBSERVERS.remove(callback)
 
 
 @contextmanager
@@ -77,4 +93,8 @@ def measure_complete(
     sink = _SINK.get()
     if sink is not None:
         sink.append(stage_usage)
+    with _OBSERVERS_LOCK:
+        observers = list(_OBSERVERS)
+    for observer in observers:
+        observer(stage_usage)
     return result, stage_usage

@@ -121,6 +121,7 @@ def test_adversarial_guardrail_case(
     case: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("TA_UNDERSTAND", "0")
     fixtures = _fixtures(tmp_path)
     prompt = _fill(case["prompt"], fixtures)
     client = Scripted(case["model"]) if "model" in case else None

@@ -295,6 +295,7 @@ def add_chat_routes(app: FastAPI) -> None:
                     intent_llm_client=llm_client(app, role="intent"),
                     answer_llm_client=llm_client(app, role="answer"),
                     registry=app.state.registry,
+                    web=True,
                 )
         except TurnCancelled:
             # Nothing is saved: the session stays as it was before this line.

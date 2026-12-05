@@ -18,11 +18,11 @@ from talent_angels.assistant.connect_request import (
 from talent_angels.assistant.llm_call import measure_complete
 from talent_angels.assistant.llm_plan import (
     denied_subject,
+    is_statement,
     json_object,
     strip_suite_suffix,
 )
 from talent_angels.assistant.suite_select import named_suites, named_unattached
-from talent_angels.engine import CAPABILITIES
 from talent_angels.engine.registry import Result, prepare
 from talent_angels.llm import LLMClient, LLMError, Message
 from talent_angels.llm.protocol import uses_chat_phrasing
@@ -44,21 +44,26 @@ from talent_angels.session.followup import (
 )
 from talent_angels.session.models import SessionState
 from talent_angels.session.route import (
+    _ANY_CUE,
+    _LIST_CUE,
+    ROUTABLE,
     Clarify,
     Routed,
+    _check_name,
     _clean,
     _keyword,
     _named,
+    _norm_copy,
     _paths,
 )
 from talent_angels.session.router import route_line
 from talent_angels.session.scope import out_of_scope, salary_subject
-from talent_angels.session.working_set import pair_followup
+from talent_angels.session.working_set import pair_followup, refers_to_one
 
 Level = Literal[0, 1, 2, 3]
 UnderstandBy = Literal["rule", "model"]
 
-_ENGINE_CAPS = frozenset(CAPABILITIES)
+_ENGINE_CAPS = frozenset(ROUTABLE)
 _ASSISTANT_CAPS = frozenset({"locate", "connect", "compare", "pathfind"})
 _ALL_CAPS = _ENGINE_CAPS | _ASSISTANT_CAPS
 _NODE_ID_RE = re.compile(r"^(?:esco|onet|sfia|bls|jobtech):[a-z0-9_-]+:[^\s]+$", re.I)
@@ -102,14 +107,17 @@ _VAGUE_RULES: tuple[tuple[re.Pattern[str], str, list[str]], ...] = (
     ),
 )
 _CONNECT_TWO_RE = re.compile(
-    r"^\s*(?:what\s+(?:skills?\s+)?(?:connects?|links?|relates?)|"
-    r"how\s+(?:do|does|are))\s+(.+?)\s+(?:and|to|with)\s+(.+?)"
-    r"(?:\s+(?:connect|relate|link)(?:ed)?)?\s*[?.!]*\s*$",
+    r"^\s*(?:"
+    r"what\s+(?:skills?\s+)?(?:connects?|links?|relates?)\s+(.+?)\s+(?:and|to|with)\s+(.+?)"
+    r"|how\s+(?:do|does|are)\s+(.+?)\s+(?:and|to|with)\s+(.+?)\s+(?:connect|relate|link)(?:ed)?"
+    r")\s*[?.!]*\s*$",
     re.I,
 )
 _CONNECT_MANY_RE = re.compile(
-    r"^\s*(?:what\s+(?:skills?\s+)?(?:connects?|links?|relates?)|"
-    r"how\s+(?:do|does|are))\s+(.+?)(?:\s+(?:connect|relate|link)(?:ed)?)?\s*[?.!]*\s*$",
+    r"^\s*(?:"
+    r"what\s+(?:skills?\s+)?(?:connects?|links?|relates?)\s+(.+?)"
+    r"|how\s+(?:do|does|are)\s+(.+?)\s+(?:connect|relate|link)(?:ed)?"
+    r")\s*[?.!]*\s*$",
     re.I,
 )
 _HAVE_WANT_RE = re.compile(
@@ -120,8 +128,50 @@ _HAVE_WANT_RE = re.compile(
     re.I,
 )
 _PATH_SIMPLE_RE = re.compile(
-    r"^\s*(?:path|route|skill\s+gap)\s+(?:from|between)\s+(.+?)\s+(?:to|and)\s+(.+?)\s*[?.!]*\s*$",
+    r"^\s*(?:"
+    r"how\s+(?:do|can|would|should)\s+i\s+(?:get|move|go|transition)\s+from\s+"
+    r"|(?:path|route|skill\s+gap)\s+(?:from|between)\s+"
+    r")(.+?)\s+(?:to|and)\s+(.+?)\s*[?.!]*\s*$",
     re.I,
+)
+_SKILLS_NEED_RE = re.compile(
+    r"^\s*what\s+(?:(essential|optional)\s+)?skills?\s+(?:does|do)\s+"
+    r"(?:an?\s+|the\s+)?(.+?)\s+need\s*[?.!]*\s*$",
+    re.I,
+)
+_WHAT_DOES_RE = re.compile(
+    r"^\s*what\s+(?:does|do)\s+(?:an?\s+|the\s+)?(.+?)\s+do\s*[?.!]*\s*$",
+    re.I,
+)
+_QUESTION_STARTERS = frozenset(
+    {
+        "who",
+        "what",
+        "where",
+        "when",
+        "why",
+        "how",
+        "which",
+        "is",
+        "are",
+        "can",
+        "could",
+        "do",
+        "does",
+        "did",
+        "should",
+        "would",
+        "will",
+        "please",
+        "tell",
+        "show",
+        "explain",
+        "compare",
+        "help",
+        "i",
+        "we",
+        "my",
+    }
 )
 
 LARGE_DISCOVER_ITEMS = 20
@@ -191,8 +241,8 @@ class Decision(BaseModel):
 
 
 def understand_enabled() -> bool:
-    """Return True when the unified ``understand()`` front door is enabled."""
-    return os.environ.get("TA_UNDERSTAND", "0").strip().lower() in {"1", "true", "yes", "on"}
+    """Return True when the unified ``understand()`` front door is enabled (default on)."""
+    return os.environ.get("TA_UNDERSTAND", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _clean_items(raw_items: Any) -> list[dict[str, str]]:
@@ -219,7 +269,7 @@ def _validate_model_decision(
     intent = str(raw.get("intent") or "").strip()
     cap = raw.get("capability")
     cap_str = str(cap).strip() if isinstance(cap, str) and cap.strip() else None
-    raw_args = raw.get("args")
+    raw_args = raw.get("args") if isinstance(raw.get("args"), dict) else raw.get("input")
     args = dict(raw_args) if isinstance(raw_args, dict) else {}
     lang = raw.get("language")
     lang_str = str(lang).strip().lower() if isinstance(lang, str) and lang.strip() else None
@@ -228,6 +278,15 @@ def _validate_model_decision(
         for o in (raw.get("clarify_options") or [])
         if isinstance(o, str) and o.strip()
     ][:4]
+
+    if cap_str == "none" and not intent:
+        return Decision(
+            level=1, intent="chat_route", capability=None, args={}, by="model", stage=stage
+        )
+    if cap_str == "none":
+        return Decision(
+            level=1, intent="chat_route", capability=None, args={}, by="model", stage=stage
+        )
 
     if intent in {"smalltalk", "about_ta", "help", "refuse"}:
         return Decision(
@@ -269,6 +328,29 @@ def _validate_model_decision(
 
     suites = list(named_suites(text, available)) or None
     if cap_str in _ENGINE_CAPS:
+        norm_text = _norm_copy(text)
+        if lang_str in (None, "en"):
+            for name_key in ("start", "route_from", "route_to", "from", "to", "skill"):
+                if name_key in args and not _check_name(args[name_key], norm_text):
+                    return Decision(
+                        level=0,
+                        intent="clarify",
+                        clarify=ROUTE_CLARIFY,
+                        by="model",
+                        stage=stage,
+                    )
+        stated_nums = set(re.findall(r"-?\d+", text))
+        for num_key in ("depth", "breadth"):
+            if num_key in args:
+                val = args[num_key]
+                if not isinstance(val, int) or isinstance(val, bool) or str(val) not in stated_nums:
+                    return Decision(
+                        level=0,
+                        intent="clarify",
+                        clarify=ROUTE_CLARIFY,
+                        by="model",
+                        stage=stage,
+                    )
         if cap_str == "discover":
             items = _clean_items(args.get("items"))
             if len(items) < 2:
@@ -438,7 +520,8 @@ def _rule_new_intents(text: str, available: Sequence[str]) -> Decision | None:
                 by="rule",
             )
     if m := _CONNECT_MANY_RE.match(text):
-        body = strip_suite_suffix(m.group(1))
+        raw_body = m.group(1) if m.group(1) is not None else m.group(2)
+        body = strip_suite_suffix(raw_body)
         items = _split_plain_items(body)
         if len(items) >= 2:
             return Decision(
@@ -453,8 +536,10 @@ def _rule_new_intents(text: str, available: Sequence[str]) -> Decision | None:
                 by="rule",
             )
     if m := _CONNECT_TWO_RE.match(text):
-        a = _clean(m.group(1))
-        b = _clean(m.group(2))
+        g1 = m.group(1) if m.group(1) is not None else m.group(3)
+        g2 = m.group(2) if m.group(2) is not None else m.group(4)
+        a = _clean(g1)
+        b = _clean(g2)
         if a and b and a.casefold() != b.casefold():
             return Decision(
                 level=2,
@@ -467,7 +552,56 @@ def _rule_new_intents(text: str, available: Sequence[str]) -> Decision | None:
                 suites=suites,
                 by="rule",
             )
+    if m := _SKILLS_NEED_RE.match(text):
+        rel_filter = m.group(1).lower() if m.group(1) else None
+        subj = _clean(m.group(2))
+        if subj:
+            args: dict[str, Any] = {"subject": subj}
+            if rel_filter:
+                args["relation_filter"] = rel_filter
+            return Decision(
+                level=1,
+                intent="connect",
+                capability="connect",
+                args=args,
+                suites=suites,
+                by="rule",
+            )
+    if m := _WHAT_DOES_RE.match(text):
+        subj = _clean(m.group(1))
+        if subj:
+            return Decision(
+                level=1,
+                intent="locate",
+                capability="locate",
+                args={"subject": subj},
+                suites=suites,
+                by="rule",
+            )
     return None
+
+
+def _bare_title_rule(text: str, available: Sequence[str]) -> Decision | None:
+    """Short bare occupation/skill title (e.g. ``chef``, ``nurse``) -> rule locate."""
+    if any(ch in text for ch in ("?", ",", ";", "/", "—", ":")):
+        return None
+    if _ANY_CUE.search(text) or _LIST_CUE.search(text):
+        return None
+    cleaned = strip_suite_suffix(text.strip()).strip("\"'!. ")
+    words = cleaned.split()
+    if not (1 <= len(words) <= 3):
+        return None
+    if words[0].casefold() in _QUESTION_STARTERS:
+        return None
+    suites = list(named_suites(text, available)) or None
+    return Decision(
+        level=1,
+        intent="locate",
+        capability="locate",
+        args={"subject": cleaned},
+        suites=suites,
+        by="rule",
+    )
 
 
 def _stub_fallback(text: str, available: Sequence[str]) -> Decision:
@@ -699,12 +833,17 @@ def understand(
     if can_expand_connect(state.last_result) and parse_skill_mention(stripped) is not None:
         return Decision(level=1, intent="followup", args={"followup": True}, by="rule")
     if (
-        state.pending
-        and pair_followup(stripped, state.recent) is None
-        and (state.areas or len(stripped.split()) <= 5)
+        len(state.recent) >= 2
+        and any(r.capability == "compare" for r in state.last_results)
+        and refers_to_one(stripped)
     ):
-        # Let kernel's _may_narrow / _handle_narrow check if it narrows a pending list.
-        pass
+        return Decision(level=1, intent="followup", args={"followup": True}, by="rule")
+    if (
+        (state.pending or state.areas)
+        and not is_statement(stripped)
+        and pair_followup(stripped, state.recent) is None
+    ):
+        return Decision(level=1, intent="followup", args={"followup": True}, by="rule")
     if state.bindings and is_describe_followup(stripped, state.bindings):
         return Decision(level=1, intent="followup", args={"followup": True}, by="rule")
     if denied_subject(stripped):
@@ -743,11 +882,16 @@ def understand(
             suites=inp.get("suites"),
             by="rule",
         )
-    if isinstance(kw, Clarify):
+    if isinstance(kw, Clarify) and (
+        kw.final or len(stripped.split()) <= 4 or not uses_chat_phrasing(llm_client)
+    ):
         return Decision(level=0, intent="clarify", clarify=kw.text, by="rule")
 
     if new_intent := _rule_new_intents(stripped, available):
         return new_intent
+
+    if bare := _bare_title_rule(stripped, available):
+        return bare
 
     # Check if text has a path that doesn't exist without a keyword cue
     found_paths, missing_paths = _paths(stripped)
@@ -799,19 +943,22 @@ def understand(
         return Decision(
             level=0,
             intent="clarify",
-            clarify=ROUTE_CLARIFY,
+            clarify=kw.text if isinstance(kw, Clarify) else ROUTE_CLARIFY,
             by="model",
             stage=stage,
         )
 
     if isinstance(raw, dict):
         set_plan(key, json.dumps(raw, sort_keys=True))
-        return _validate_model_decision(raw, text=stripped, available=available, stage=stage)
+        dec = _validate_model_decision(raw, text=stripped, available=available, stage=stage)
+        if dec.intent == "clarify" and isinstance(kw, Clarify) and dec.clarify == ROUTE_CLARIFY:
+            return dec.model_copy(update={"clarify": kw.text})
+        return dec
 
     return Decision(
         level=0,
         intent="clarify",
-        clarify=ROUTE_CLARIFY,
+        clarify=kw.text if isinstance(kw, Clarify) else ROUTE_CLARIFY,
         by="model",
         stage=stage,
     )

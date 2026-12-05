@@ -42,6 +42,7 @@ def test_routed_roadmap_end_to_end_writes_call_json_runlog_and_reruns_byte_ident
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path))
+    monkeypatch.setenv("TA_UNDERSTAND", "0")
     reg = registry(esco=roadmap_esco())
     client = _Scripted(["should never be called"])
     state = new_session()
@@ -83,6 +84,7 @@ def test_model_routed_line_logs_stage_usage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path))
+    monkeypatch.setenv("TA_UNDERSTAND", "0")
     reg = registry(esco=roadmap_esco())
     client = _Scripted([json.dumps({"capability": "roadmap", "input": {"from": A.id, "to": B.id}})])
     state = new_session()

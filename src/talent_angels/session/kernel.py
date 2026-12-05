@@ -205,13 +205,14 @@ def handle_line(
     answer_llm_client: LLMClient | None = None,
     registry: SuiteRegistry | None = None,
     on_capability: Callable[[], None] | None = None,
+    web: bool = False,
 ) -> ChatReply:
     """One line in, one reply out, and what the reply asks for (`ChatReply.pending`)."""
     listed_before = state.pending  # a new list object means this turn made a new list
     reply = _handle_line_core(
         state, text, runner=runner, llm_client=llm_client,
         intent_llm_client=intent_llm_client, answer_llm_client=answer_llm_client,
-        registry=registry, on_capability=on_capability,
+        registry=registry, on_capability=on_capability, web=web,
     )  # fmt: skip
     asks: Literal["choice", "confirm"] | None = None
     if state.pending_call is not None:
@@ -231,6 +232,7 @@ def _handle_line_core(
     answer_llm_client: LLMClient | None = None,
     registry: SuiteRegistry | None = None,
     on_capability: Callable[[], None] | None = None,
+    web: bool = False,
 ) -> ChatReply:
     """Mutate state (transcript, binding, pending). Never search for a bare number.
 
@@ -280,6 +282,7 @@ def _handle_line_core(
             llm_client=answer_llm_client or llm_client,
             intent_llm_client=intent_llm_client or llm_client,
             registry=registry,
+            web=web,
         )
         if not isinstance(decided, Routed):
             return decided or _handle_line(
@@ -323,6 +326,8 @@ def _handle_line_core(
 
 
 def _log_understand(text: str, decision: Decision) -> None:
+    if decision.intent == "command":
+        return
     try:
         s = decision.stage
         record = RunLogRecord(
@@ -420,6 +425,7 @@ def _decide_with_understand(
     llm_client: LLMClient | None,
     intent_llm_client: LLMClient | None,
     registry: SuiteRegistry | None,
+    web: bool = False,
 ) -> Routed | ChatReply | None:
     available = (registry or default_suite_registry()).available
     decision = understand(
@@ -441,14 +447,20 @@ def _decide_with_understand(
             understand_by=decision.by,
         )
     if decision.intent == "help":
+        if not web and uses_chat_phrasing(llm_client):
+            reply = _handle_line(state, text, runner=runner, llm_client=llm_client)
+            return replace(reply, level=0, understand_by=decision.by)
         return replace(
-            _finish(state, text, what_can_do_text(web=False)),
+            _finish(state, text, what_can_do_text(web=web)),
             level=0,
             understand_by=decision.by,
         )
     if decision.intent == "about_ta":
         return replace(_finish(state, text, ABOUT_TA), level=0, understand_by=decision.by)
     if decision.intent == "smalltalk":
+        if not web and uses_chat_phrasing(llm_client) and not decision.args.get("bye"):
+            reply = _handle_line(state, text, runner=runner, llm_client=llm_client)
+            return replace(reply, level=0, understand_by=decision.by)
         thanked = bool(decision.args.get("thanks")) or text.strip().casefold().startswith("thank")
         msg = BYE_REPLY if decision.args.get("bye") else (THANKS_REPLY if thanked else GREETING)
         return replace(_finish(state, text, msg), level=0, understand_by=decision.by)
@@ -469,7 +481,7 @@ def _decide_with_understand(
             understand_by=decision.by,
             clarify_options=tuple(decision.clarify_options),
         )
-    if decision.intent in ("pick", "show_suite", "chat", "recall", "followup"):
+    if decision.intent in ("pick", "show_suite", "chat", "recall", "followup", "chat_route"):
         reply = _handle_line(state, text, runner=runner, llm_client=llm_client)
         return replace(reply, level=decision.level, understand_by=decision.by)
     if decision.intent == "confirm":
@@ -553,6 +565,7 @@ def _decide(
     llm_client: LLMClient | None,
     registry: SuiteRegistry | None,
     intent_llm_client: LLMClient | None = None,
+    web: bool = False,
 ) -> Routed | ChatReply | None:
     if understand_enabled():
         return _decide_with_understand(
@@ -562,6 +575,7 @@ def _decide(
             llm_client=llm_client,
             intent_llm_client=intent_llm_client,
             registry=registry,
+            web=web,
         )
     kind = route_line(text).kind
     if kind not in ("map", "advice"):

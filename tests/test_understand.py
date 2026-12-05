@@ -42,8 +42,10 @@ class _ScriptedUnderstandLLM:
         return LLMResult(text=self.replies.pop(0), provider=self.provider, model=self.model)
 
 
-def test_understand_flag_defaults_off_in_w2_1(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_understand_flag_defaults_on_and_can_be_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TA_UNDERSTAND", raising=False)
+    assert understand_enabled() is True
+    monkeypatch.setenv("TA_UNDERSTAND", "0")
     assert understand_enabled() is False
     monkeypatch.setenv("TA_UNDERSTAND", "1")
     assert understand_enabled() is True
@@ -134,7 +136,9 @@ def test_understand_model_json_validation_and_unknown_capability_fallback(
             )
         ]
     )
-    bad_dec = understand("something ambiguous", None, state, bad_llm, AVAILABLE)  # type: ignore[arg-type]
+    bad_dec = understand(
+        "I have a question that is not clear yet?", None, state, bad_llm, AVAILABLE
+    )  # type: ignore[arg-type]
     assert bad_dec.by == "model"
     assert bad_dec.level == 0
     assert bad_dec.intent == "clarify"

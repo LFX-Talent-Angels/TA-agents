@@ -104,12 +104,18 @@ _VAGUE_RULES: tuple[tuple[re.Pattern[str], str, list[str]], ...] = (
 _CONNECT_TWO_RE = re.compile(
     r"^\s*(?:what\s+(?:skills?\s+)?(?:connects?|links?|relates?)|"
     r"how\s+(?:do|does|are))\s+(.+?)\s+(?:and|to|with)\s+(.+?)"
-    r"(?:\s+(?:connect|relate|link))?\s*[?.!]*\s*$",
+    r"(?:\s+(?:connect|relate|link)(?:ed)?)?\s*[?.!]*\s*$",
+    re.I,
+)
+_CONNECT_MANY_RE = re.compile(
+    r"^\s*(?:what\s+(?:skills?\s+)?(?:connects?|links?|relates?)|"
+    r"how\s+(?:do|does|are))\s+(.+?)(?:\s+(?:connect|relate|link)(?:ed)?)?\s*[?.!]*\s*$",
     re.I,
 )
 _HAVE_WANT_RE = re.compile(
     r"^\s*i\s+(?:already\s+)?(?:know|have)\s+(.+?)\s+and\s+"
-    r"(?:i\s+)?(?:want|would\s+like)(?:\s+to\s+(?:move\s+into|transition\s+to|become|be|learn|get\s+into))?\s+"
+    r"(?:i\s+)?(?:want|would\s+like|'d\s+like)(?:\s+to\s+"
+    r"(?:move\s+into|transition\s+to|become|be|learn|get\s+into))?\s+"
     r"(.+?)\s*[.!?]*\s*$",
     re.I,
 )
@@ -396,13 +402,60 @@ def _validate_model_decision(
     )
 
 
-def _stub_fallback(text: str, available: Sequence[str]) -> Decision:
-    """Deterministic fallback when no real LLM client is configured."""
+def _split_plain_items(body: str) -> list[str]:
+    """Split a comma/and-separated list of 2+ named items from plain words."""
+    raw_parts = re.split(r"[,;\n]+", body)
+    parts: list[str] = []
+    for chunk in raw_parts:
+        sub = re.split(r"(?:^|\s+)and\s+", chunk.strip(), flags=re.I)
+        parts.extend(sub)
+    items: list[str] = []
+    seen: set[str] = set()
+    for part in parts:
+        cleaned = _clean(part)
+        if not cleaned or len(cleaned) > 80 or len(cleaned.split()) > 6:
+            continue
+        key = cleaned.casefold()
+        if key not in seen:
+            seen.add(key)
+            items.append(cleaned)
+    return items
+
+
+def _rule_new_intents(text: str, available: Sequence[str]) -> Decision | None:
+    """Rule-based match for ``connect_items`` and ``have_want`` before calling a model."""
     suites = list(named_suites(text, available)) or None
+    if m := _HAVE_WANT_RE.match(text):
+        have = re.sub(r"\s+skills?$", "", _clean(m.group(1)), flags=re.I).strip()
+        want = _clean(m.group(2))
+        if have and want:
+            return Decision(
+                level=2,
+                intent="have_want",
+                capability="roadmap",
+                args={"have": have, "want": want, **({"suites": suites} if suites else {})},
+                suites=suites,
+                by="rule",
+            )
+    if m := _CONNECT_MANY_RE.match(text):
+        body = strip_suite_suffix(m.group(1))
+        items = _split_plain_items(body)
+        if len(items) >= 2:
+            return Decision(
+                level=2,
+                intent="connect_items",
+                capability="discover",
+                args={
+                    "items": [{"item": item} for item in items],
+                    **({"suites": suites} if suites else {}),
+                },
+                suites=suites,
+                by="rule",
+            )
     if m := _CONNECT_TWO_RE.match(text):
         a = _clean(m.group(1))
         b = _clean(m.group(2))
-        if a and b:
+        if a and b and a.casefold() != b.casefold():
             return Decision(
                 level=2,
                 intent="connect_items",
@@ -414,18 +467,14 @@ def _stub_fallback(text: str, available: Sequence[str]) -> Decision:
                 suites=suites,
                 by="rule",
             )
-    if m := _HAVE_WANT_RE.match(text):
-        have = _clean(m.group(1))
-        want = _clean(m.group(2))
-        if have and want:
-            return Decision(
-                level=2,
-                intent="have_want",
-                capability="roadmap",
-                args={"have": have, "want": want, **({"suites": suites} if suites else {})},
-                suites=suites,
-                by="rule",
-            )
+    return None
+
+
+def _stub_fallback(text: str, available: Sequence[str]) -> Decision:
+    """Deterministic fallback when no real LLM client is configured."""
+    suites = list(named_suites(text, available)) or None
+    if new_intent := _rule_new_intents(text, available):
+        return new_intent
     if m := _PATH_SIMPLE_RE.match(text):
         from_name = _named(m.group(1))
         to_name = _named(m.group(2))
@@ -696,6 +745,9 @@ def understand(
         )
     if isinstance(kw, Clarify):
         return Decision(level=0, intent="clarify", clarify=kw.text, by="rule")
+
+    if new_intent := _rule_new_intents(stripped, available):
+        return new_intent
 
     # Check if text has a path that doesn't exist without a keyword cue
     found_paths, missing_paths = _paths(stripped)

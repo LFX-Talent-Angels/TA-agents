@@ -113,7 +113,9 @@ def test_understand_model_json_validation_and_unknown_capability_fallback(
             )
         ]
     )
-    dec = understand("what connects SQL and Python?", None, state, good_llm, AVAILABLE)  # type: ignore[arg-type]
+    dec = understand(
+        "find the overlap across SQL and Python for me", None, state, good_llm, AVAILABLE
+    )  # type: ignore[arg-type]
     assert dec.by == "model"
     assert dec.level == 2
     assert dec.capability == "discover"
@@ -297,3 +299,76 @@ def test_model_reply_post_check_strips_invented_commands_and_warns(
         assert "/search" not in ans and "/skills" not in ans
 
     assert any("stripped invented slash command" in r.message for r in caplog.records)
+
+
+def test_new_intents_connect_items_and_have_want_record_skill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from talent_angels.assistant.planning import build_plan_for_capability
+    from talent_angels.assistant.turn import TurnOutcome
+    from talent_angels.contracts import AgentResult, NodeRef
+    from talent_angels.memory.profile import profile_facts, profile_skills
+    from talent_angels.runlog import GenAIUsage, ResultSummary, RunLogRecord
+
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path))
+    monkeypatch.setenv("TA_UNDERSTAND", "1")
+    state = new_session()
+    stub = StubLLMClient()
+
+    # connect_items -> discover
+    for text, expected in (
+        ("what connects SQL and Python?", ["SQL", "Python"]),
+        ("what skills connect JavaScript, HTML, and CSS?", ["JavaScript", "HTML", "CSS"]),
+        (
+            "how do data analyst and software developer relate?",
+            ["data analyst", "software developer"],
+        ),
+    ):
+        dec = understand(text, None, state, stub, AVAILABLE)
+        assert dec.intent == "connect_items"
+        assert dec.capability == "discover"
+        assert [x["item"] for x in dec.args["items"]] == expected
+
+    # have_want -> records known skill in USER.md and runs target lookup with known skill noted
+    captured_questions: list[str] = []
+
+    def fake_runner(question: str, **_kwargs: object) -> TurnOutcome:
+        captured_questions.append(question)
+        node = NodeRef(
+            id="esco:occ:ds",
+            suite="esco",
+            source="esco",
+            source_id="urn:ds",
+            kind="Occupation",
+            pref_label="data scientist",
+        )
+        res = AgentResult(capability="connect", suite="esco", nodes=[node])
+        plan = build_plan_for_capability("connect", suites=("esco",))
+        record = RunLogRecord(
+            suite="esco",
+            plan=["connect"],
+            question=question,
+            gen_ai=GenAIUsage(),
+            result=ResultSummary(capability="connect"),
+        )
+        return TurnOutcome(
+            capability="connect",
+            plan=plan,
+            result=res,
+            answer="data scientist",
+            record=record,
+            results=(res,),
+        )
+
+    reply = kernel.handle_line(
+        state,
+        "I know SQL and want to move into data science",
+        runner=fake_runner,  # type: ignore[arg-type]
+        llm_client=stub,
+        registry=order_registry(esco=roadmap_esco()),
+    )
+    assert reply.level == 2
+    assert "SQL" in reply.text
+    assert profile_skills() == ["SQL"]
+    assert any("Skills you know: SQL" in line for line in profile_facts())
+    assert captured_questions == ["data science"]

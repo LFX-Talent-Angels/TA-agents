@@ -230,9 +230,37 @@ def write_goal(node: NodeRef) -> None:
     _rewrite(update)
 
 
+def write_skill(skill: str) -> None:
+    """Record a skill the user stated they know on the ``SKILLS:`` line in USER.md."""
+    cleaned = " ".join(skill.split()).strip(" ,.;:!?\"'")
+    if not cleaned or len(cleaned) > 80 or cleaned.casefold() == "none":
+        return
+
+    def update(lines: list[str]) -> list[str]:
+        for i, line in enumerate(lines):
+            if line.startswith("SKILLS:"):
+                existing = [s.strip() for s in line[len("SKILLS:") :].split(",") if s.strip()]
+                if any(s.casefold() == cleaned.casefold() for s in existing):
+                    return lines
+                existing.append(cleaned)
+                lines[i] = "SKILLS: " + ", ".join(existing)
+                return lines
+        return [*lines, f"SKILLS: {cleaned}"]
+
+    _rewrite(update)
+
+
+def profile_skills() -> list[str]:
+    """Return skills recorded on the ``SKILLS:`` line in USER.md."""
+    for line in read_user_profile().splitlines():
+        if line.startswith("SKILLS:"):
+            return [s.strip() for s in line[len("SKILLS:") :].split(",") if s.strip()]
+    return []
+
+
 #: Most-important first: a card truncated by line count must never lose the
 #: goal or the rejections to a pile of per-suite STANDING lines.
-_CARD_ORDER = ("GOAL:", "REJECTED:", "STANDING[")
+_CARD_ORDER = ("GOAL:", "REJECTED:", "STANDING[", "SKILLS:")
 _CARD_MAX_LINES = 6
 
 
@@ -412,4 +440,6 @@ def _card_line(line: str, *, you: bool = False) -> str:
         )
     if head.startswith("STANDING[") and head.endswith("]"):
         return f"Current job ({head[len('STANDING[') : -1]}): {title}"
+    if head == "SKILLS":
+        return f"Skills you know: {title}" if you else f"Skills known: {title}"
     return line

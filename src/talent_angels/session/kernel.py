@@ -39,6 +39,7 @@ from talent_angels.memory.profile import (
     profile_titles,
     write_goal,
     write_rejected,
+    write_skill,
     write_standing,
 )
 from talent_angels.runlog import EfficiencyInfo, GenAIUsage, RunLogRecord, append_record
@@ -474,6 +475,45 @@ def _decide_with_understand(
     if decision.intent == "confirm":
         return None
 
+    if decision.intent == "have_want":
+        have = str(decision.args.get("have") or "").strip()
+        want = str(decision.args.get("want") or "").strip()
+        if have and not turn_cancelled():
+            write_skill(have)
+        current, _ = profile_titles()
+        if current and want:
+            draft = PlanDraft(
+                target="pathfind",
+                subject=current,
+                secondary_subject=want,
+                profile_intent="goal",
+                language=decision.language,
+            )
+            q = f"path from {current} to {want}"
+        elif want:
+            draft = PlanDraft(
+                target="connect",
+                subject=want,
+                profile_intent="goal",
+                language=decision.language,
+            )
+            q = want
+        else:
+            draft = None
+            q = text
+        preface = f"Noted that you already know **{have}**." if have else ""
+        reply = _handle_map(
+            state,
+            text,
+            runner=runner,
+            llm_client=llm_client,
+            question=q,
+            preface=preface,
+            preset_draft=draft,
+            plan_effort="low",
+        )
+        return replace(reply, level=decision.level, understand_by=decision.by)
+
     cap = decision.capability
     if cap in ("map", "discover", "roadmap", "successors", "predecessors", "tag"):
         return Routed(
@@ -482,20 +522,6 @@ def _decide_with_understand(
             file=decision.file,
             stage=decision.stage,
         )
-
-    if decision.intent == "have_want":
-        have = str(decision.args.get("have") or "").strip()
-        want = str(decision.args.get("want") or "").strip()
-        q = f"path from {have} to {want}" if have and want else text
-        reply = _handle_map(
-            state,
-            text,
-            runner=runner,
-            llm_client=llm_client,
-            question=q,
-            plan_effort="low",
-        )
-        return replace(reply, level=decision.level, understand_by=decision.by)
 
     suite = decision.suites[0] if decision.suites and len(decision.suites) == 1 else None
     preface = SALARY_NOTE if (suite == "bls" and decision.args.get("suite") == "bls") else ""

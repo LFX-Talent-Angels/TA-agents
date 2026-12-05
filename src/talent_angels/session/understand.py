@@ -63,6 +63,7 @@ _ASSISTANT_CAPS = frozenset({"locate", "connect", "compare", "pathfind"})
 _ALL_CAPS = _ENGINE_CAPS | _ASSISTANT_CAPS
 _NODE_ID_RE = re.compile(r"^(?:esco|onet|sfia|bls|jobtech):[a-z0-9_-]+:[^\s]+$", re.I)
 _BARE_NO_RE = re.compile(r"^\s*(?:no|nope|cancel|stop)\s*[.!]?\s*$", re.I)
+_BYE_RE = re.compile(r"^\s*(?:bye|goodbye|see\s+you(?:\s+(?:later|soon))?)\s*[!.?]?\s*$", re.I)
 _ABOUT_TA_RE = re.compile(
     r"^\s*(?:"
     r"what(?:'s|\s+is)\s+(?:talent\s+angels|ta)|"
@@ -511,6 +512,9 @@ def understand(
 
     if _ABOUT_TA_RE.match(stripped):
         return Decision(level=0, intent="about_ta", by="rule")
+
+    if _BYE_RE.match(stripped):
+        return Decision(level=0, intent="smalltalk", args={"bye": True}, by="rule")
 
     rl = route_line(stripped)
     if rl.kind == "greet":

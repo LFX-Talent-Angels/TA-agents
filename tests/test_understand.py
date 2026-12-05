@@ -200,3 +200,100 @@ def test_kernel_understand_runs_routed_roadmap_when_enabled(
     assert reply.level == 1
     assert reply.understand_by == "rule"
     assert reply.text.startswith("Running **roadmap**")
+
+
+def test_level_0_fixed_texts_and_from_talent_angels_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from talent_angels.api.app import create_app
+    from talent_angels.api.chat import command_list
+    from talent_angels.evals.chat import offline_stub_registry
+
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("TA_UNDERSTAND", "1")
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+
+    with TestClient(create_app(registry=offline_stub_registry())) as client:
+        for msg, expected_snippet in (
+            ("hi", "Try a job title"),
+            ("thanks!", "welcome"),
+            ("bye", "Goodbye"),
+            ("what is Talent Angels?", "five job and skill taxonomies"),
+            ("how can you help?", "/map"),
+        ):
+            res = client.post("/v1/chat", json={"text": msg})
+            assert res.status_code == 200
+            body = res.json()
+            assert body["level"] == 0
+            assert body["source_note"] == "From Talent Angels"
+            assert expected_snippet.lower() in body["text"].lower()
+
+        help_text = client.post("/v1/chat", json={"text": "how can you help?"}).json()["text"]
+        cmd_names = {c.name for c in command_list()}
+        assert all(f"/{name}" in help_text for name in ("map", "discover", "roadmap", "successors"))
+        assert "/quit" not in help_text
+        assert "help" in cmd_names
+
+
+def test_model_reply_post_check_strips_invented_commands_and_warns(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from talent_angels.assistant.answer import build_answer
+    from talent_angels.assistant.synthesize import synthesize
+    from talent_angels.contracts import AgentResult, NodeRef
+    from talent_angels.session.commands import sanitize_slash_commands
+    from talent_angels.session.phrase import phrase_chat
+
+    class _BadCmdLLM:
+        provider = "litellm"
+        model = "bad-cmd-model"
+
+        def complete(self, messages: list[Message], **_kwargs: object) -> LLMResult:
+            del messages
+            return LLMResult(
+                text="Try `/search` or /skills for software developer. Or use /map.",
+                provider=self.provider,
+                model=self.model,
+            )
+
+    with caplog.at_level("WARNING"):
+        cleaned = sanitize_slash_commands(
+            "Use /search and /skills or /map; see https://example.com/docs and a/b."
+        )
+        assert "/search" not in cleaned
+        assert "/skills" not in cleaned
+        assert "/map" in cleaned
+        assert "https://example.com/docs" in cleaned
+        assert "a/b" in cleaned
+
+        phrased = phrase_chat(
+            _BadCmdLLM(),  # type: ignore[arg-type]
+            user_text="hi",
+            fallback="Try /map for software developer.",
+            hint="software developer",
+        )
+        assert "/search" not in phrased and "/skills" not in phrased
+
+        res = AgentResult(
+            capability="locate",
+            suite="esco",
+            nodes=[
+                NodeRef(
+                    id="esco:occ:1",
+                    suite="esco",
+                    source="esco",
+                    source_id="urn:1",
+                    kind="Occupation",
+                    pref_label="software developer",
+                )
+            ],
+        )
+        synth = synthesize([res], question="software developer", llm_client=_BadCmdLLM())  # type: ignore[arg-type]
+        assert "/search" not in synth and "/skills" not in synth
+
+        ans, _ = build_answer(res, llm_client=_BadCmdLLM(), mode="natural")  # type: ignore[arg-type]
+        assert "/search" not in ans and "/skills" not in ans
+
+    assert any("stripped invented slash command" in r.message for r in caplog.records)

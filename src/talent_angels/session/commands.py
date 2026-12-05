@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+import re
 from dataclasses import dataclass
 from typing import Literal
+
+_log = logging.getLogger(__name__)
 
 CommandName = Literal[
     "help", "quit", "save", "resume", "reset", "reset-all", "model", "connect",
@@ -62,3 +66,29 @@ def parse_command(text: str) -> ParsedCommand | None:
     if name == "resume" and argument is None:
         argument = "last"
     return ParsedCommand(name=name, argument=argument)
+
+
+_SLASH_WORD_RE = re.compile(r"(?<![\w/:.])/(?P<cmd>[a-z][a-z0-9_-]*)(?![\w./-])", re.I)
+
+
+def sanitize_slash_commands(text: str) -> str:
+    """Remove any invented ``/word`` slash command not in ``_NAME_MAP`` and log a warning."""
+    removed: list[str] = []
+
+    def _sub(match: re.Match[str]) -> str:
+        cmd = match.group("cmd").lower()
+        if cmd in _NAME_MAP:
+            return match.group(0)
+        removed.append(f"/{match.group('cmd')}")
+        return ""
+
+    cleaned = _SLASH_WORD_RE.sub(_sub, text)
+    if removed:
+        _log.warning(
+            "stripped invented slash command(s) from model reply: %s",
+            ", ".join(removed),
+        )
+        cleaned = re.sub(r"`\s*`", "", cleaned)
+        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+        cleaned = re.sub(r"\s+([.,;!?])", r"\1", cleaned)
+    return cleaned.strip()

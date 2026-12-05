@@ -31,7 +31,7 @@ from talent_angels.llm.protocol import TurnCancelled, bind_cancel
 from talent_angels.memory.paths import current_user
 from talent_angels.query_details import write_query_details
 from talent_angels.session.commands import UnknownCommand, parse_command
-from talent_angels.session.copy import COMMANDS_BLOCK, STOPPED, WEB_HELP_TEXT
+from talent_angels.session.copy import COMMANDS_BLOCK, HELP_TEXT, STOPPED, WEB_HELP_TEXT
 from talent_angels.session.kernel import handle_line
 from talent_angels.session.pathfind_view import pathfind_data
 from talent_angels.session.route import Routed
@@ -132,6 +132,8 @@ _WEB_WORDING = (
 
 def web_text(text: str) -> str:
     """The terminal reply as the browser should read it: no server paths, node ids or folders."""
+    if text == HELP_TEXT:
+        return WEB_HELP_TEXT
     text = _SERVER_FILE_LINE.sub("", text)
     for pattern, replacement in _WEB_WORDING:
         text = pattern.sub(replacement, text)
@@ -271,6 +273,7 @@ def add_chat_routes(app: FastAPI) -> None:
                     session_id=state.session_id,
                     text=WEB_HELP_TEXT,
                     kind="command",
+                    source_note="From Talent Angels" if understand_enabled() else None,
                     level=0 if understand_enabled() else None,
                     understand_by="rule" if understand_enabled() else None,
                 )
@@ -335,7 +338,8 @@ def add_chat_routes(app: FastAPI) -> None:
                 pending_count=reply.pending_count,
                 pending=reply.pending,
                 bound_label=reply.bound_label,
-                source_note=reply.source_note,
+                source_note=reply.source_note
+                or ("From Talent Angels" if reply.level == 0 else None),
                 files=[name for c in captured for name in c.files],
                 usage=(
                     UsageInfo(

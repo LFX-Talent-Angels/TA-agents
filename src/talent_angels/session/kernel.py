@@ -50,6 +50,7 @@ from talent_angels.session.compare_view import render_compare
 from talent_angels.session.copy import (
     ABOUT_TA,
     ADVICE_REFUSE,
+    BYE_REPLY,
     CATALOGUE_REFUSE,
     COMMANDS_BLOCK,
     CONNECT_MORE_HINT,
@@ -65,7 +66,9 @@ from talent_angels.session.copy import (
     TAG_CANCELLED,
     TAG_CONFIRM,
     TAG_NO_MODEL,
+    THANKS_REPLY,
     UNKNOWN_COMMAND,
+    what_can_do_text,
 )
 from talent_angels.session.followup import (
     can_expand_connect,
@@ -437,14 +440,16 @@ def _decide_with_understand(
             understand_by=decision.by,
         )
     if decision.intent == "help":
-        return replace(_finish(state, text, HELP_TEXT), level=0, understand_by=decision.by)
+        return replace(
+            _finish(state, text, what_can_do_text(web=False)),
+            level=0,
+            understand_by=decision.by,
+        )
     if decision.intent == "about_ta":
         return replace(_finish(state, text, ABOUT_TA), level=0, understand_by=decision.by)
     if decision.intent == "smalltalk":
         thanked = bool(decision.args.get("thanks")) or text.strip().casefold().startswith("thank")
-        msg = (
-            "You're welcome. Name another job or skill whenever you like." if thanked else GREETING
-        )
+        msg = BYE_REPLY if decision.args.get("bye") else (THANKS_REPLY if thanked else GREETING)
         return replace(_finish(state, text, msg), level=0, understand_by=decision.by)
     if decision.intent == "refuse":
         reason = decision.args.get("reason")

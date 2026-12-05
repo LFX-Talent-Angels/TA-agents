@@ -454,7 +454,10 @@ def web_echo(call: Call, *, by: str, file: str | None = None) -> str:
     elif name == "map":
         done = f"Mapped {inp.get('start')}."
     elif name == "discover":
-        done = f"Mapped {len(inp.get('items') or [])} items."
+        items = inp.get("items") or []
+        names = [str(it["item"]) for it in items if isinstance(it, dict) and "item" in it]
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        done = f"Mapped {len(items)} items: {', '.join(names[:3])}{more}."
     elif name == "roadmap":
         done = f"Worked out what to learn from {inp.get('from')} to {inp.get('to')}."
     elif name in ("successors", "predecessors"):

@@ -95,3 +95,12 @@ class RunRequest(_Request):
 
     capability: str = Field(min_length=1, max_length=64)
     input: dict[str, Any] = Field(default_factory=dict)
+
+
+class DiscoverParseResponse(BaseModel):
+    filename: str
+    kind: str
+    rows: int
+    has_related_to: bool = False
+    items: list[DiscoverItem] = []
+    notes: list[str] = []

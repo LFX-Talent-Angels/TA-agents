@@ -12,7 +12,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Path
+from fastapi import FastAPI, HTTPException, Path, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -23,6 +24,7 @@ from talent_angels.api.llm_state import answer_mode, llm_client
 from talent_angels.api.profiles import add_profile_routes
 from talent_angels.api.schemas import (
     SESSION_ID_PATTERN,
+    DiscoverParseResponse,
     DiscoverRequest,
     HealthResponse,
     MapRequest,
@@ -69,6 +71,7 @@ from talent_angels.session.store import (
     session_exists,
     sessions_dir,
 )
+from talent_angels.skills.connect.discover_io import MAX_LIST_BYTES, inspect_attachment
 from talent_angels.suites import SuiteRegistry, UnknownSuiteError, default_suite_registry
 
 logger = logging.getLogger(__name__)
@@ -187,6 +190,24 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
     @app.post("/v1/capabilities/discover")
     def discover_capability(p: DiscoverRequest) -> dict[str, Any]:
         return _via_engine(app, "discover", p)
+
+    @app.post("/v1/capabilities/discover/parse", response_model=DiscoverParseResponse)
+    async def discover_parse(
+        request: Request, filename: str = Query(min_length=1, max_length=255)
+    ) -> JSONResponse:
+        content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if content_type != "application/octet-stream":
+            raise HTTPException(status_code=415, detail="send the file as application/octet-stream")
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_LIST_BYTES:
+                raise HTTPException(status_code=413, detail="The file is larger than 10 MB.")
+        try:
+            parsed = await run_in_threadpool(inspect_attachment, filename, bytes(data))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return JSONResponse(parsed, headers={"X-Content-Type-Options": "nosniff"})
 
     @app.post("/v1/capabilities/roadmap")
     def roadmap_capability(p: RoadmapRequest) -> dict[str, Any]:

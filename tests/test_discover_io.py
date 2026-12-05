@@ -8,7 +8,11 @@ from pathlib import Path
 import pytest
 
 from talent_angels.cli import main
-from talent_angels.skills.connect.discover_io import read_items
+from talent_angels.skills.connect.discover_io import (
+    inspect_attachment,
+    read_items,
+    read_items_bytes,
+)
 from tests.test_discover import _registry
 
 ROWS = "item,kind,related_to\nPython,skill,machine learning; SQL\nweb developer,Role,Python\n"
@@ -124,3 +128,129 @@ def test_ta_agent_routes_discover_to_the_cli(tmp_path: Path) -> None:
     source = _write(tmp_path, "list.txt", "web developer\nJavaScript\n")
     assert tui_main(["discover", str(source), "--depth", "1"], registry=_registry()) == 0
     assert (tmp_path / "discovery.json").exists()
+
+
+def test_bom_utf8_cp1252_and_blank_lines_via_bytes() -> None:
+    txt_bom = "\ufeffPython\n\nSQL\n  \n".encode("utf-8")
+    items, notes = read_items_bytes("skills.txt", txt_bom)
+    assert [i.text for i in items] == ["Python", "SQL"]
+    assert notes == ["blank item skipped", "blank item skipped"]
+
+    csv_bom = "\ufeffITEM,Kind,Related_To\n\nAnálisis de datos,skill,Python; SQL\n".encode("utf-8")
+    items, notes = read_items_bytes("skills.csv", csv_bom)
+    assert [(i.text, i.kind, i.related_to) for i in items] == [
+        ("Análisis de datos", "skill", ("Python", "SQL"))
+    ]
+    assert notes == ["blank item skipped"]
+
+    csv_cp1252 = "Diseño UX\n\nPython\n".encode("cp1252")
+    items, notes = read_items_bytes("single.csv", csv_cp1252)
+    assert [i.text for i in items] == ["Diseño UX", "Python"]
+    assert notes == ["blank item skipped"]
+
+    with pytest.raises(ValueError, match="at most 100"):
+        read_items_bytes("big.csv", ("\n".join(f"item {n}" for n in range(101))).encode("utf-8"))
+
+
+def test_parse_endpoint_handles_two_col_csv_json_xlsx_and_tables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+    from openpyxl import Workbook
+
+    from talent_angels.api.app import create_app
+
+    monkeypatch.setenv("LLM_PROVIDER", "stub")
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path / "home"))
+    app = create_app(registry=_registry())
+    client = TestClient(app)
+
+    headers = {"content-type": "application/octet-stream"}
+
+    # 2-column CSV with related_to is classified as a list and never hits tagging readers.
+    csv_res = client.post(
+        "/v1/capabilities/discover/parse?filename=market.csv",
+        headers=headers,
+        content=b"item,related_to\nPython,SQL\nSQL,\n",
+    )
+    assert csv_res.status_code == 200
+    assert csv_res.json()["kind"] == "list"
+    assert csv_res.json()["rows"] == 2
+    assert csv_res.json()["has_related_to"] is True
+
+    # JSON string/object list also returns list without hitting tagging readers.
+    json_res = client.post(
+        "/v1/capabilities/discover/parse?filename=list.json",
+        headers=headers,
+        content=json.dumps(["SQL", {"Item": "Python", "Related_To": "SQL"}]).encode("utf-8"),
+    )
+    assert json_res.status_code == 200
+    assert json_res.json()["kind"] == "list"
+    assert json_res.json()["has_related_to"] is True
+
+    # XLSX first sheet with header.
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.append(["ITEM", "Kind"])
+    sheet.append(["Python", "skill"])
+    xlsx_path = tmp_path / "list.xlsx"
+    book.save(xlsx_path)
+    xlsx_res = client.post(
+        "/v1/capabilities/discover/parse?filename=list.xlsx",
+        headers=headers,
+        content=xlsx_path.read_bytes(),
+    )
+    assert xlsx_res.status_code == 200
+    assert xlsx_res.json()["kind"] == "list"
+    assert xlsx_res.json()["rows"] == 1
+
+    # Tagging table is recognized as table without parsing as a <=100 item list.
+    table_res = client.post(
+        "/v1/capabilities/discover/parse?filename=syllabus.csv",
+        headers=headers,
+        content=b"Description,Parent,Type\nWrite SQL queries,root,skill\n",
+    )
+    assert table_res.status_code == 200
+    assert table_res.json()["kind"] == "table"
+    assert table_res.json()["rows"] == 1
+
+    # Limit message (> 100 items) is returned as 422.
+    big = "\n".join(f"item {n}" for n in range(101)).encode("utf-8")
+    big_res = client.post(
+        "/v1/capabilities/discover/parse?filename=big.txt",
+        headers=headers,
+        content=big,
+    )
+    assert big_res.status_code == 422
+    assert "at most 100" in big_res.json()["detail"]
+
+    assert inspect_attachment("a.txt", b"Python\nSQL\n")["kind"] == "list"
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("courses.csv", b"ID,Course,Competency\n1,Databases,Design schemas\n"),
+        ("x.json", b'{"rows": 3}'),
+        ("y.json", b'[{"description": "no item key"}]'),
+    ],
+)
+def test_a_file_that_is_neither_list_nor_table_is_refused(name: str, data: bytes) -> None:
+    with pytest.raises(ValueError, match="item"):
+        inspect_attachment(name, data)
+
+
+def test_semicolon_table_headings_and_graph_json() -> None:
+    table = inspect_attachment("t.csv", "ID;Descripción\n1;Diseñar esquemas\n".encode())
+    assert (table["kind"], table["rows"]) == ("table", 1)
+
+    one = inspect_attachment("s.csv", b"Skills\nPython\nSQL\n")
+    assert [i["item"] for i in one["items"]] == ["Python", "SQL"]
+
+    edge = {
+        "n": {"properties": {"name": "A"}},
+        "r": {"type": "IS_PART_OF"},
+        "m": {"properties": {"name": "B"}},
+    }
+    assert inspect_attachment("g.json", json.dumps([edge]).encode())["kind"] == "table"

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import json
 import logging
 import re
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1428,6 +1430,7 @@ def _from_outcome(
         or ("ambiguous" in r.warnings and r.nodes)
         for r in results
     )
+    pending_renders: list[tuple[int, AgentResult, str]] = []
     for result in results:
         heading = suite_heading(result.suite) if result.suite else "Map"
         if "ambiguous" in result.warnings and result.nodes:
@@ -1486,17 +1489,35 @@ def _from_outcome(
         _set_bind(state, result.nodes[0])
         if unique_bind is None:
             unique_bind = result.nodes[0]
-        unique_cards.append(
-            _render_unique_block(
-                result,
+        pending_renders.append((len(unique_cards), result, heading))
+        unique_cards.append("")
+
+    # Cards are only phrased beside a connect, compare or pick list; otherwise
+    # synthesize() writes the answer and a phrased card would be wasted.
+    card_client = llm_client if cards_shown else None
+    if card_client is not None and uses_chat_phrasing(card_client) and len(pending_renders) >= 2:
+        with ThreadPoolExecutor(max_workers=min(5, len(pending_renders))) as executor:
+            futures = {
+                idx: executor.submit(
+                    contextvars.copy_context().run,
+                    _render_unique_block,
+                    res,
+                    question=question,
+                    llm_client=card_client,
+                    heading=hdr,
+                )
+                for idx, res, hdr in pending_renders
+            }
+            for idx, fut in futures.items():
+                unique_cards[idx] = fut.result()
+    else:
+        for idx, res, hdr in pending_renders:
+            unique_cards[idx] = _render_unique_block(
+                res,
                 question=question,
-                # Cards are only printed beside a connect, compare or pick list;
-                # otherwise synthesize() writes the answer and a phrased card
-                # would be a paid model call thrown away.
-                llm_client=llm_client if cards_shown else None,
-                heading=heading,
+                llm_client=card_client,
+                heading=hdr,
             )
-        )
 
     # A title the user named and the map resolved carries what they said about
     # it; a pick from suggestions only carries what pick_intent allows.

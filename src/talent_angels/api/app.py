@@ -86,6 +86,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.llm_client = StubLLMClient()
         app.state.llm_error = str(exc)
     app.state.answer_mode = get_answer_mode()
+    app.state.role_llm = {}
     yield
 
 
@@ -99,7 +100,8 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
     app.state.registry = registry or default_suite_registry()
     # What the shell exported before any `.env` is read: it wins over the files (and says so).
     app.state.shell_env = set(os.environ)
-    app.state.user_llm = {}  # profile id -> (llm.env mtime, client); see api/llm_state.py
+    app.state.user_llm = {}  # (profile id, role) -> (llm.env mtime, client); see api/llm_state.py
+    app.state.role_llm = {}
     app.add_middleware(IdentityMiddleware)
     origins = _cors_origins()
     if origins:

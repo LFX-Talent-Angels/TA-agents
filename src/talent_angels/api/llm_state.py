@@ -15,7 +15,7 @@ from typing import Any
 from dotenv import dotenv_values
 from fastapi import FastAPI
 
-from talent_angels.llm.factory import get_answer_mode, get_llm_client
+from talent_angels.llm.factory import ModelRole, get_answer_mode, get_llm_client
 from talent_angels.llm.protocol import LLMClient
 from talent_angels.llm.stub_client import StubLLMClient
 from talent_angels.memory.paths import current_user
@@ -33,23 +33,41 @@ def user_env() -> dict[str, str]:
     return env
 
 
-def llm_client(app: FastAPI) -> LLMClient:
+def llm_client(app: FastAPI, *, role: ModelRole = "default") -> LLMClient:
     user = current_user()
     if user is None:
-        client: LLMClient = app.state.llm_client
-        return client
+        default_client: LLMClient = app.state.llm_client
+        if role == "default":
+            return default_client
+        env_key = "LLM_MODEL_INTENT" if role == "intent" else "LLM_MODEL_ANSWER"
+        override = os.environ.get(env_key, "").strip()
+        if not override or override == getattr(default_client, "model", ""):
+            return default_client
+        role_cache: dict[str, LLMClient] = getattr(app.state, "role_llm", {})
+        with _lock:
+            cached = role_cache.get(role)
+            if cached is not None and getattr(cached, "model", "") == override:
+                return cached
+            try:
+                built_role: LLMClient = get_llm_client(role=role)
+            except ValueError:
+                return default_client
+            role_cache[role] = built_role
+            app.state.role_llm = role_cache
+            return built_role
     path = settings_path()
     stamp = path.stat().st_mtime_ns if path.is_file() else 0
-    cache: dict[str, tuple[int, Any]] = app.state.user_llm
+    cache: dict[tuple[str, str], tuple[int, Any]] = app.state.user_llm
+    cache_key = (user, role)
     with _lock:
-        hit = cache.get(user)
+        hit = cache.get(cache_key)
         if hit is not None and hit[0] == stamp:
             return hit[1]  # type: ignore[no-any-return]
         try:
-            built: LLMClient = get_llm_client(env=user_env())
+            built: LLMClient = get_llm_client(env=user_env(), role=role)
         except ValueError:  # a bad setting must not stop the profile from chatting
             built = StubLLMClient()
-        cache[user] = (stamp, built)
+        cache[cache_key] = (stamp, built)
         return built
 
 

@@ -42,6 +42,8 @@ class LlmSettingsIn(BaseModel):
     extras: dict[str, str] = {}
     answer_mode: str | None = None
     reasoning: bool | None = None
+    intent_model: str | None = None
+    answer_model: str | None = None
 
 
 def _require_admin(request: Request) -> None:
@@ -119,6 +121,8 @@ def _describe(app: FastAPI) -> dict[str, Any]:
             "provider": provider,
             "preset": _preset(model, provider),
             "model": model,
+            "intent_model": "" if provider == "none" else env.get("LLM_MODEL_INTENT", "").strip(),
+            "answer_model": "" if provider == "none" else env.get("LLM_MODEL_ANSWER", "").strip(),
             "answer_mode": get_answer_mode(env),
             "reasoning": env.get("LLM_REASONING_ENABLED", "false").strip().lower()
             in {"1", "true", "yes", "on"},
@@ -155,6 +159,10 @@ def _build(body: LlmSettingsIn) -> tuple[str, dict[str, str]]:
         settings["ANSWER_MODE"] = body.answer_mode
     if body.reasoning is not None:
         settings["LLM_REASONING_ENABLED"] = "true" if body.reasoning else "false"
+    if body.intent_model is not None:
+        settings["LLM_MODEL_INTENT"] = body.intent_model.strip()
+    if body.answer_model is not None:
+        settings["LLM_MODEL_ANSWER"] = body.answer_model.strip()
     return body.provider, settings
 
 
@@ -165,6 +173,7 @@ def _rebuild(app: FastAPI) -> None:
     except ValueError as exc:
         app.state.llm_client = StubLLMClient()
         app.state.llm_error = str(exc)
+    app.state.role_llm = {}
     app.state.answer_mode = get_answer_mode()
 
 
@@ -210,7 +219,14 @@ def add_settings_routes(app: FastAPI) -> None:
         if current_user():  # the profile falls back to the server's settings on its next request
             return _describe(app)
         # Forget what the saved file set, then read `.env` again: shell > .env, as at startup.
-        managed = {"LLM_PROVIDER", "LLM_MODEL", "ANSWER_MODE", "LLM_REASONING_ENABLED"}
+        managed = {
+            "LLM_PROVIDER",
+            "LLM_MODEL",
+            "LLM_MODEL_INTENT",
+            "LLM_MODEL_ANSWER",
+            "ANSWER_MODE",
+            "LLM_REASONING_ENABLED",
+        }
         for spec in all_providers().values():
             managed.update(n for n in [spec.key_env, *(e for e, _ in spec.extras)] if n)
         for name in managed - app.state.shell_env:

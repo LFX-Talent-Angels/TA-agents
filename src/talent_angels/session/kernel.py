@@ -186,14 +186,17 @@ def handle_line(
     *,
     runner: TurnRunner,
     llm_client: LLMClient | None = None,
+    intent_llm_client: LLMClient | None = None,
+    answer_llm_client: LLMClient | None = None,
     registry: SuiteRegistry | None = None,
     on_capability: Callable[[], None] | None = None,
 ) -> ChatReply:
     """One line in, one reply out, and what the reply asks for (`ChatReply.pending`)."""
     listed_before = state.pending  # a new list object means this turn made a new list
     reply = _handle_line_core(
-        state, text, runner=runner, llm_client=llm_client, registry=registry,
-        on_capability=on_capability,
+        state, text, runner=runner, llm_client=llm_client,
+        intent_llm_client=intent_llm_client, answer_llm_client=answer_llm_client,
+        registry=registry, on_capability=on_capability,
     )  # fmt: skip
     asks: Literal["choice", "confirm"] | None = None
     if state.pending_call is not None:
@@ -209,6 +212,8 @@ def _handle_line_core(
     *,
     runner: TurnRunner,
     llm_client: LLMClient | None = None,
+    intent_llm_client: LLMClient | None = None,
+    answer_llm_client: LLMClient | None = None,
     registry: SuiteRegistry | None = None,
     on_capability: Callable[[], None] | None = None,
 ) -> ChatReply:
@@ -253,9 +258,21 @@ def _handle_line_core(
             return _finish(state, text, TAG_CANCELLED)
     with turn_deadline():
         set_language(state.language)
-        decided = _decide(state, text, runner=runner, llm_client=llm_client, registry=registry)
+        decided = _decide(
+            state,
+            text,
+            runner=runner,
+            llm_client=answer_llm_client or llm_client,
+            intent_llm_client=intent_llm_client or llm_client,
+            registry=registry,
+        )
         if not isinstance(decided, Routed):
-            return decided or _handle_line(state, text, runner=runner, llm_client=llm_client)
+            return decided or _handle_line(
+                state,
+                text,
+                runner=runner,
+                llm_client=answer_llm_client or llm_client,
+            )
     # Outside the turn clock: a capability can run for minutes (the slash-command rule).
     call = decided.call
     if call.capability == "tag" and call.input.get("no_llm") is False:
@@ -308,6 +325,7 @@ def _decide(
     runner: TurnRunner,
     llm_client: LLMClient | None,
     registry: SuiteRegistry | None,
+    intent_llm_client: LLMClient | None = None,
 ) -> Routed | ChatReply | None:
     kind = route_line(text).kind
     if kind not in ("map", "advice"):
@@ -317,10 +335,11 @@ def _decide(
         return _finish(state, text, refusal)
     # The same default a run would use: no registry passed must not read as "nothing attached".
     available = (registry or default_suite_registry()).available
+    intent_client = intent_llm_client or llm_client
     if kind == "advice":
         # "should I ..." / "what do I learn first" that names the jobs or the skill is a
         # graph question; without names it stays the personal-advice refusal.
-        asked = route(text, llm_client=llm_client, available=available)
+        asked = route(text, llm_client=intent_client, available=available)
         if isinstance(asked, Routed) and asked.call.capability in (
             "roadmap",
             "successors",
@@ -344,7 +363,7 @@ def _decide(
             suite="bls",
             preface=SALARY_NOTE,
         )
-    routed = route(text, llm_client=llm_client, available=available)
+    routed = route(text, llm_client=intent_client, available=available)
     if routed is None:
         return None
     _log_route(text, routed)

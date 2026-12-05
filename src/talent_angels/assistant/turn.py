@@ -364,6 +364,8 @@ def _run_turn(
     persist: bool = True,
     thread_id: str | None = None,
     area: AreaRequest | None = None,
+    intent_llm_client: LLMClient | None = None,
+    answer_llm_client: LLMClient | None = None,
 ) -> TurnOutcome:
     """Run one turn and append its run-log record.
 
@@ -416,6 +418,8 @@ def _run_turn(
             thread_id=thread_id,
             input_warnings=input_warnings,
             area=area,
+            intent_llm_client=intent_llm_client,
+            answer_llm_client=answer_llm_client,
         )
     except UnknownSuiteError:
         raise
@@ -464,6 +468,8 @@ def _run_turn_checked(
     thread_id: str | None,
     input_warnings: list[str],
     area: AreaRequest | None = None,
+    intent_llm_client: LLMClient | None = None,
+    answer_llm_client: LLMClient | None = None,
 ) -> TurnOutcome:
     if registry is None:
         if suite is None:
@@ -515,7 +521,12 @@ def _run_turn_checked(
 
     run_id = str(uuid.uuid4())
     runtime = TurnRuntime(
-        registry=registry, llm_client=llm_client, answer_mode=answer_mode, cache=cache
+        registry=registry,
+        llm_client=llm_client,
+        answer_mode=answer_mode,
+        cache=cache,
+        intent_llm_client=intent_llm_client,
+        answer_llm_client=answer_llm_client,
     )
     graph = build_turn_graph(runtime, checkpointer=shared_checkpointer() if thread_id else None)
     final = graph.invoke(  # type: ignore[call-overload]

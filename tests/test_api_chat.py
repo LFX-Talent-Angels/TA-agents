@@ -250,10 +250,14 @@ def test_azure_ai_and_free_text_presets_are_accepted(admin: TestClient) -> None:
             "model": "azure_ai/claude-sonnet-4-6",
             "key": SECRET,
             "extras": {"AZURE_AI_API_BASE": "https://example.invalid/models"},
+            "intent_model": "openai/gpt-4o-mini",
+            "answer_model": "azure_ai/claude-haiku-4-5",
         },
     )
     assert r.status_code == 200
     assert r.json()["current"]["preset"] == "azure_ai"
+    assert r.json()["current"]["intent_model"] == "openai/gpt-4o-mini"
+    assert r.json()["current"]["answer_model"] == "azure_ai/claude-haiku-4-5"
     r = admin.put(
         "/v1/settings/llm",
         json={"provider": "litellm", "model": "groq/llama-3.1-8b-instant", "key": SECRET},

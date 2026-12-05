@@ -254,3 +254,26 @@ def test_semicolon_table_headings_and_graph_json() -> None:
         "m": {"properties": {"name": "B"}},
     }
     assert inspect_attachment("g.json", json.dumps([edge]).encode())["kind"] == "table"
+
+
+def test_export_endpoint_gives_the_workbook_with_formulas_kept_as_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from io import BytesIO
+
+    from fastapi.testclient import TestClient
+    from openpyxl import load_workbook
+
+    from talent_angels.api.app import create_app
+
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path / "home"))
+    client = TestClient(create_app(registry=_registry()))
+    res = client.post(
+        "/v1/capabilities/discover/export",
+        json={"items": [{"item": "=1+1", "related_to": ["Python"]}, {"item": "Python"}]},
+    )
+    assert res.status_code == 200
+    book = load_workbook(BytesIO(res.content))
+    assert {"Items", "Links", "Connectors", "Clusters", "Guesses", "Gaps"} <= set(book.sheetnames)
+    cells = [c for row in book["Items"].iter_rows() for c in row if c.value == "=1+1"]
+    assert cells and all(c.data_type == "s" for c in cells)

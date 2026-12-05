@@ -10,12 +10,13 @@ import os
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from io import BytesIO
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Path, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from talent_angels.api.chat import add_chat_routes
@@ -72,6 +73,7 @@ from talent_angels.session.store import (
     sessions_dir,
 )
 from talent_angels.skills.connect.discover_io import MAX_LIST_BYTES, inspect_attachment
+from talent_angels.skills.connect.discover_report import write_xlsx
 from talent_angels.suites import SuiteRegistry, UnknownSuiteError, default_suite_registry
 
 logger = logging.getLogger(__name__)
@@ -190,6 +192,17 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
     @app.post("/v1/capabilities/discover")
     def discover_capability(p: DiscoverRequest) -> dict[str, Any]:
         return _via_engine(app, "discover", p)
+
+    @app.post("/v1/capabilities/discover/export")
+    def discover_export(p: DiscoverRequest) -> Response:
+        """The same run as `discover`, as the workbook the CLI writes."""
+        book = BytesIO()
+        write_xlsx(_via_engine(app, "discover", p), book)
+        return Response(
+            book.getvalue(),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="market-list.xlsx"'},
+        )
 
     @app.post("/v1/capabilities/discover/parse", response_model=DiscoverParseResponse)
     async def discover_parse(

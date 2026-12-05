@@ -26,6 +26,7 @@ from talent_angels.api.schemas import (
     HealthResponse,
     MapRequest,
     PathfindRequest,
+    PredecessorsRequest,
     QueryRequest,
     QueryResponse,
     RoadmapRequest,
@@ -163,6 +164,10 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
     @app.post("/v1/capabilities/successors")
     def successors_capability(p: SuccessorsRequest) -> dict[str, Any]:
         return _via_engine(app, "successors", p)
+
+    @app.post("/v1/capabilities/predecessors")
+    def predecessors_capability(p: PredecessorsRequest) -> dict[str, Any]:
+        return _via_engine(app, "predecessors", p)
 
     # The engine front door: the manifest, one task entry point, and jobs.
     @app.get("/v1/capabilities")

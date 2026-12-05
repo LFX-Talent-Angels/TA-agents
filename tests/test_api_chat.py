@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from talent_angels.api.app import create_app
+from talent_angels.api.chat import command_list
 from talent_angels.session.commands import _NAME_MAP
 from tests.fakes.suite import fake_registry
 
@@ -74,6 +75,7 @@ def test_web_help_drops_what_only_a_terminal_has(client: TestClient) -> None:
     body = client.post("/v1/chat", json={"text": "/help"}).json()
     text = body["text"]
     assert body["kind"] == "command" and "`/map NAME" in text and "`/successors" in text
+    assert "predecessors" in [c.name for c in command_list()]
     assert "/quit" not in text and "/exit" not in text and "esc" not in text.lower()
     assert "TA home" not in text and "your own folder on the server" in text
     # the terminal's own text is untouched

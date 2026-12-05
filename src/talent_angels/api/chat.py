@@ -1,7 +1,8 @@
 """`POST /v1/chat`: the terminal chat (`ta-agent`) as an HTTP conversation.
 
 The same `session.kernel.handle_line` the TUI calls, with the same wiring (a turn runner,
-the live LLM client, the suite registry), so compare, successors, map, discover, roadmap, tag
+the live LLM client, the suite registry), so compare, successors,
+predecessors, map, discover, roadmap, tag
 routing, pending yes/no, numbered picks and the slash commands all behave as in the terminal.
 Terminal-only replies get web equivalents: a key prompt or a model picker becomes ``request``.
 Global changes (a model switch, `/connect`, `/reset-all`, reading a server file) need the
@@ -63,8 +64,10 @@ REFUSED_ADMIN = (
     "with TA_SETTINGS_ENABLED=1, and only from the same machine."
 )
 REFUSED_FILES = (
-    "Reading a file or folder on the server is off here. Use the Market list screen to paste "
-    "a list, or ask the operator to allow it with TA_SETTINGS_ENABLED=1 (same machine only)."
+    "Reading a file or folder on the server is off here. In the web app, attach the file with "
+    "the paperclip in the composer, or paste the list into the chat (for example “connect "
+    "these: A, B, C”). The operator can allow server paths with TA_SETTINGS_ENABLED=1 (same "
+    "machine only)."
 )
 
 

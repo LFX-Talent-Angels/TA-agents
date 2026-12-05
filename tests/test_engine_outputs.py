@@ -24,6 +24,7 @@ MODELS = {
     "discover": out.DiscoverOutput,
     "roadmap": out.RoadmapOutput,
     "successors": out.SuccessorsOutput,
+    "predecessors": out.PredecessorsOutput,
     "pathfind": out.PathfindOutput,
 }
 
@@ -71,6 +72,7 @@ def test_roadmap_esco_onet_levels_and_job_zone_and_the_unclear_variants() -> Non
 
 def test_successors_and_pathfind_variants() -> None:
     _check("successors", {"skill": X.id, "depth": 2}, registry(esco=_skills()))
+    _check("predecessors", {"skill": X.id, "depth": 2}, registry(esco=_skills()))
     _check("successors", {"skill": "ba", "suites": ["esco"]}, registry(esco=_skills()))  # unclear
     _check("successors", {"skill": "a", "suites": ["down"]}, fake_registry())
     reg = registry(esco=RouteSuite())

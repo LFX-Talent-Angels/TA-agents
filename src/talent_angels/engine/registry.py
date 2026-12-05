@@ -30,6 +30,7 @@ from talent_angels.engine.inputs import (
     MapRequest,
     NeighborsRequest,
     PathfindRequest,
+    PredecessorsRequest,
     RoadmapRequest,
     SuccessorsRequest,
     TagRequest,
@@ -242,6 +243,14 @@ def _successors(i: SuccessorsRequest, reg: SuiteRegistry, ctx: RunContext) -> Js
     )
 
 
+def _predecessors(i: PredecessorsRequest, reg: SuiteRegistry, ctx: RunContext) -> Json:
+    from talent_angels.skills.roadmap import predecessors
+
+    return predecessors(
+        reg, i.skill, suites=i.suites, depth=i.depth, breadth=i.breadth, max_nodes=i.max_nodes
+    )
+
+
 def _tag(i: TagRequest, reg: SuiteRegistry, ctx: RunContext) -> Json:
     from talent_angels.llm.factory import get_llm_client
     from talent_angels.tagging.cli import parse_rows
@@ -417,6 +426,23 @@ CAPABILITIES: dict[str, CapabilitySpec] = {
                 "slash": "successors",
                 "mcp": "successors",
                 "http": "/v1/capabilities/successors",
+            },
+            notes="Evidence, not a syllabus: only `stated` edges are stated by a taxonomy.",
+        ),
+        CapabilitySpec(
+            name="predecessors",
+            title="What comes before a skill",
+            question="What comes before this skill?",
+            input_model=PredecessorsRequest,
+            output_model=out.PredecessorsOutput,
+            fn=_predecessors,
+            policy="learn-order-v1",
+            examples=({"skill": "Python (computer programming)", "depth": 2, "breadth": 4},),
+            aliases={
+                "cli": "predecessors",
+                "slash": "predecessors",
+                "mcp": "predecessors",
+                "http": "/v1/capabilities/predecessors",
             },
             notes="Evidence, not a syllabus: only `stated` edges are stated by a taxonomy.",
         ),

@@ -75,6 +75,7 @@ async def _drive() -> dict[str, Any]:
             await call("roadmap_suite", "roadmap", {"start": "a", "target": "b", **bogus})
             await call("roadmap_limit", "roadmap", {"start": "a", "target": "b", "per_step": 0})
             await call("successors", "successors", {"start": "Python"})
+            await call("predecessors", "predecessors", {"start": "Python"})
             await call("successors_suite", "successors", {"start": "a", **bogus})
             await call("successors_limit", "successors", {"start": "a", "depth": 9})
             await call(
@@ -145,6 +146,7 @@ def test_the_server_exposes_the_contract_tools_and_map_neighbors(served: dict[st
         "discover_map",
         "roadmap",
         "successors",
+        "predecessors",
         "pathfind",
         "capabilities",
         "run",
@@ -171,7 +173,7 @@ def test_every_registry_mcp_alias_is_a_tool_and_every_capability_tool_is_an_alia
 def test_the_engine_tools_return_the_manifest_and_the_run_result(served: dict[str, Any]) -> None:
     manifest = served["capabilities"]
     assert [c["name"] for c in manifest["capabilities"]][0] == "locate"
-    assert len(manifest["capabilities"]) == 8
+    assert len(manifest["capabilities"]) == 9
     assert [c["name"] for c in served["capabilities_one"]["capabilities"]] == ["map"]
     ok = served["run_ok"]  # the tool parameter is called `input`, and the SDK accepts it
     assert ok["call"]["capability"] == "map"  # called by its MCP alias
@@ -199,7 +201,8 @@ def test_pathfind_returns_the_path_card_data_per_taxonomy(served: dict[str, Any]
 def test_roadmap_and_successors_return_the_learn_order_json_as_structured_results(
     served: dict[str, Any],
 ) -> None:
-    for key, tool in (("roadmap", "roadmap"), ("successors", "successors")):
+    assert served["predecessors"]["direction"] == "before"
+    for key, tool in (("roadmap", "roadmap"), ("successors", "successors"), ("predecessors",) * 2):
         payload = served[key]
         assert payload["policy"] == "learn-order-v1"
         assert "only items marked stated_prerequisite" in payload["meaning"]
@@ -263,6 +266,7 @@ def test_every_tool_declares_its_inputs_and_a_structured_output(
         "score_paths": {"paths", "policy_name", "policy_version", "suite"},
         "roadmap": {"start", "target", "suites", "per_step"},
         "successors": {"start", "suites", "depth", "breadth", "max_nodes"},
+        "predecessors": {"start", "suites", "depth", "breadth", "max_nodes"},
         "pathfind": {"start", "target", "suites"},
         "capabilities": {"name"},
         "run": {"capability", "input"},

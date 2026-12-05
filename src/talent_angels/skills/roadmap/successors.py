@@ -1,4 +1,6 @@
-"""Successors of X: a tree of what comes after a skill, under policy learn-order-v1 (ADR-0013).
+"""Successors and predecessors of X: what comes after, or before, a skill, as a tree under
+policy learn-order-v1 (ADR-0013). Predecessors is the mirror walk; its edges still run from the
+earlier skill to the later one.
 
 Children of a node, ESCO: *stated* are the skills ESCO says need it (essential-for); *policy*
 are its narrower skills (the mapper's own parent/narrower reading of BROADER_THAN) and the
@@ -6,12 +8,16 @@ related skills of a later reuse level. SFIA: the next level of the skill, stated
 children come first, then reuse level, label and node ID. A node is never repeated, hubs are
 not expanded, depth, breadth and max_nodes are hard caps. A taxonomy with no order data says
 ``no_order_data``. No model call: same input and graph data give the same JSON.
+
+Parents (predecessors), ESCO: *stated* are the skills X needs; *policy* are its broader skills
+and the related skills of an earlier reuse level. SFIA: the previous level, stated.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from talent_angels.skills.connect.federated import _select
@@ -54,7 +60,7 @@ def _rank(reuse: object) -> int | None:
     return P.reuse_order.index(reuse) if reuse in P.reuse_order else None  # type: ignore[arg-type]
 
 
-def _esco_children(graph: Graph, node_id: str) -> list[Child]:
+def _esco_children(graph: Graph, node_id: str, before: bool = False) -> list[Child]:
     res = graph.neighbors(node_id)
     labels = {n.id: n for n in res.nodes}
     mine = _rank((graph.props(node_id) or {}).get("reuse_level"))
@@ -66,12 +72,14 @@ def _esco_children(graph: Graph, node_id: str) -> list[Child]:
             continue
         if e.type == "RELATED_TO":
             if e.properties.get("relation_type") == "essential":
-                if e.to_id == node_id:  # `other` needs this skill
-                    found[other] = (True, "esco:essential-for")
+                # the edge runs from the skill that needs to the skill it needs
+                if (e.from_id if before else e.to_id) == node_id:
+                    found[other] = (True, "esco:essential" if before else "esco:essential-for")
             else:
                 related.append(other)
-        elif e.type == "BROADER_THAN" and _relation(e, node_id) == "narrower":
-            found.setdefault(other, (False, "esco:narrower"))
+        elif e.type == "BROADER_THAN":
+            if _relation(e, node_id) == ("parent" if before else "narrower"):
+                found.setdefault(other, (False, "esco:broader" if before else "esco:narrower"))
     pool = sorted(set(related) - found.keys(), key=lambda i: (labels[i].label.casefold(), i))
     if len(pool) > P.related_pool:
         graph.notes.add(f"related_pool:{P.related_pool}")
@@ -80,11 +88,13 @@ def _esco_children(graph: Graph, node_id: str) -> list[Child]:
         node = labels[other]
         hub = node.kind in HUB_KINDS
         reuse = None if hub else (graph.props(other) or {}).get("reuse_level")
-        if other not in found:  # a related skill counts only when it comes later
-            later = _rank(reuse)
-            if later is None or mine is None or later <= mine:
+        if other not in found:  # a related skill counts only when it comes later (or earlier)
+            theirs = _rank(reuse)
+            if theirs is None or mine is None or (theirs >= mine if before else theirs <= mine):
                 continue
-        stated, reason = found.get(other, (False, "esco:related-later-reuse"))
+        stated, reason = found.get(
+            other, (False, f"esco:related-{'earlier' if before else 'later'}-reuse")
+        )
         kids.append(
             Child(
                 other, node.label, node.kind, node.source_id, stated, reason,
@@ -99,7 +109,7 @@ def _level(node_id: str) -> int:
     return int(last) if last.isdigit() else 0
 
 
-def _sfia_children(graph: Graph, node_id: str) -> list[Child]:
+def _sfia_children(graph: Graph, node_id: str, before: bool = False) -> list[Child]:
     node = graph.node(node_id)
     if node is None:
         return []
@@ -108,14 +118,18 @@ def _sfia_children(graph: Graph, node_id: str) -> list[Child]:
         skill = next(
             (e.from_id for e in graph.neighbors(node_id).edges if e.type == "HAS_LEVEL"), ""
         )
-    elif node.kind != "Skill":
+    elif node.kind != "Skill" or before:  # a skill with no level has nothing before it
         return []
     levels = {n.id: n for n in graph.neighbors(skill).nodes if n.kind == "SkillLevel"}
-    later = [i for i in levels if _level(i) > (_level(node_id) if node.kind == "SkillLevel" else 0)]
-    if not later:
+    mine = _level(node_id) if node.kind == "SkillLevel" else 0
+    beyond = [i for i in levels if (_level(i) < mine if before else _level(i) > mine)]
+    if not beyond:
         return []
-    nxt = levels[min(later, key=_level)]
-    reason = "sfia:next-level" if node.kind == "SkillLevel" else "sfia:first-level"
+    nxt = levels[(max if before else min)(beyond, key=_level)]
+    if before:
+        reason = "sfia:previous-level"
+    else:
+        reason = "sfia:next-level" if node.kind == "SkillLevel" else "sfia:first-level"
     return [Child(nxt.id, nxt.label, nxt.kind, nxt.source_id, True, reason)]
 
 
@@ -123,8 +137,10 @@ _CHILDREN = {"esco": _esco_children, "sfia": _sfia_children}
 _START_KINDS = {"esco": {"Skill"}, "sfia": {"Skill", "SkillLevel"}}
 
 
-def _walk(graph: Graph, name: str, start: Any, depth: int, breadth: int, max_nodes: int) -> Json:
-    children = _CHILDREN[name]
+def _walk(
+    graph: Graph, name: str, start: Any, depth: int, breadth: int, max_nodes: int, before: bool
+) -> Json:
+    children: Callable[[Graph, str], list[Child]] = partial(_CHILDREN[name], before=before)
     reuse = (graph.props(start.id) or {}).get("reuse_level")
     nodes: list[Json] = [{**ref(start), "depth": 0, "reuse_level": reuse}]
     edges: list[Json] = []
@@ -146,8 +162,9 @@ def _walk(graph: Graph, name: str, start: Any, depth: int, breadth: int, max_nod
                     {"id": kid.id, "label": kid.label, "kind": kid.kind, "cite": kid.cite,
                      "depth": level, "reuse_level": kid.reuse}
                 )  # fmt: skip
+                earlier, later = (kid.id, parent) if before else (parent, kid.id)
                 edges.append(
-                    {"from_id": parent, "to_id": kid.id,
+                    {"from_id": earlier, "to_id": later,
                      "kind": "stated" if kid.stated else "policy", "reason": kid.reason}
                 )  # fmt: skip
                 kept += 1
@@ -176,6 +193,33 @@ def successors(
     max_nodes: int = DEFAULT_MAX_NODES,
 ) -> Json:
     """What comes after ``x`` in every selected taxonomy, as a cited tree."""
+    return _ordered(registry, x, suites, depth, breadth, max_nodes, before=False)
+
+
+def predecessors(
+    registry: SuiteRegistry,
+    x: str,
+    *,
+    suites: Iterable[str] | None = None,
+    depth: int = 2,
+    breadth: int = 4,
+    max_nodes: int = DEFAULT_MAX_NODES,
+) -> Json:
+    """What comes before ``x``: node ``depth`` counts steps back, edges run earlier to later."""
+    found = _ordered(registry, x, suites, depth, breadth, max_nodes, before=True)
+    return {**found, "direction": "before"}
+
+
+def _ordered(
+    registry: SuiteRegistry,
+    x: str,
+    suites: Iterable[str] | None,
+    depth: int,
+    breadth: int,
+    max_nodes: int,
+    *,
+    before: bool,
+) -> Json:
     _check_limits(depth, breadth)
     if not 1 <= max_nodes <= MAX_NODES:
         raise ValueError(f"max_nodes must be 1..{MAX_NODES}, got {max_nodes}")
@@ -196,7 +240,7 @@ def successors(
                         part["warnings"] = [f"not_a_skill:{side.node.kind}"]
                     elif side.node is not None:
                         part["start"] = {"id": side.node.id, "label": side.node.label}
-                        part |= _walk(graph, name, side.node, depth, breadth, max_nodes)
+                        part |= _walk(graph, name, side.node, depth, breadth, max_nodes, before)
             except Exception as exc:  # one broken taxonomy must not hide the others
                 part = {
                     "status": f"error:{type(exc).__name__}",

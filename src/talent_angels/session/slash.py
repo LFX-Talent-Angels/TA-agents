@@ -1,4 +1,6 @@
-"""Chat slash commands for the batch capabilities: /map /discover /roadmap /successors /tag.
+"""Chat slash commands for the batch capabilities.
+
+/map /discover /roadmap /successors /predecessors /tag.
 
 Deterministic wrappers around the same core functions the CLI calls: no model call, no new
 logic. Each returns a short summary and writes the full result under ``<TA home>/outputs/``.
@@ -16,13 +18,20 @@ import shlex
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 from typing import Any, NoReturn
 
 from talent_angels.engine import CAPABILITIES, Call, run
 from talent_angels.llm.protocol import check_cancelled
 from talent_angels.memory.paths import outputs_dir
-from talent_angels.report.pages import map_page, plain, roadmap_page, successors_page
+from talent_angels.report.pages import (
+    map_page,
+    plain,
+    predecessors_page,
+    roadmap_page,
+    successors_page,
+)
 from talent_angels.session.commands import UnknownCommand, parse_command
 from talent_angels.skills.connect.discover import (
     DEFAULT_DISCOVER_MAX_NODES,
@@ -275,10 +284,13 @@ def _roadmap(argument: str | None, registry: SuiteRegistry) -> list[str]:
     return _show_roadmap(data, _out("roadmap", argument), start, target)
 
 
-def _show_successors(data: dict[str, Any], folder: Path, start: str) -> list[str]:
-    path, html = _save(folder, "successors", data, successors_page(data))
-    _note("successors", data, path, html)
-    lines = [f'What comes after "{start}" ({data["policy"]}):']
+def _show_walk(name: str, data: dict[str, Any], folder: Path, start: str) -> list[str]:
+    """successors and predecessors."""
+    before = name == "predecessors"
+    page = predecessors_page(data) if before else successors_page(data)
+    path, html = _save(folder, name, data, page)
+    _note(name, data, path, html)
+    lines = [f'What comes {"before" if before else "after"} "{start}" ({data["policy"]}):']
     for name, part in data["suites"].items():
         if part.get("status") == "ambiguous" and part.get("candidates"):
             continue  # listed once below, with the ids to rerun with
@@ -289,14 +301,14 @@ def _show_successors(data: dict[str, Any], folder: Path, start: str) -> list[str
     return [*lines, *_pick_hints(data["suites"]), f"json: {path}", f"html: {html}"]
 
 
-def _successors(argument: str | None, registry: SuiteRegistry) -> list[str]:
-    p = _parser("successors", words=True)
+def _walk_command(name: str, argument: str | None, registry: SuiteRegistry) -> list[str]:
+    p = _parser(name, words=True)
     _walk_flags(p, depth=2, breadth=4, max_nodes=SUCCESSORS_MAX_NODES, cap=DEFAULT_MAX_NODES)
     a = p.parse_intermixed_args(_tokens(argument))
     (start,) = _names(a.words, "a skill name or id", pair=False)
     walk = {"suites": a.suites, "depth": a.depth, "breadth": a.breadth, "max_nodes": a.max_nodes}
-    data = _engine_output("successors", {"skill": start, **walk}, registry)
-    return _show_successors(data, _out("successors", argument), start)
+    data = _engine_output(name, {"skill": start, **walk}, registry)
+    return _show_walk(name, data, _out(name, argument), start)
 
 
 def _tag(argument: str | None, registry: SuiteRegistry) -> list[str]:
@@ -322,14 +334,16 @@ _RUNNERS: dict[str, Callable[[str | None, SuiteRegistry], list[str]]] = {
     "map": _map,
     "discover": _discover,
     "roadmap": _roadmap,
-    "successors": _successors,
+    "successors": partial(_walk_command, "successors"),
+    "predecessors": partial(_walk_command, "predecessors"),
     "tag": _tag,
 }
 
 _PRESENT: dict[str, Callable[[dict[str, Any], Path, dict[str, Any]], list[str]]] = {
     "map": lambda d, f, _i: _show_map(d, f),
     "roadmap": lambda d, f, i: _show_roadmap(d, f, str(i["from"]), str(i["to"])),
-    "successors": lambda d, f, i: _show_successors(d, f, str(i["skill"])),
+    "successors": lambda d, f, i: _show_walk("successors", d, f, str(i["skill"])),
+    "predecessors": lambda d, f, i: _show_walk("predecessors", d, f, str(i["skill"])),
     "discover": lambda d, f, _i: _show_discover(d, f),
 }
 
@@ -347,6 +361,9 @@ def _argument(call: Call, file: str | None) -> str:
     suites = inp.get("suites")
     if file is not None:
         parts = [file, *(["--suites", ",".join(suites)] if suites else [])]
+        for key in ("depth", "breadth"):
+            if key in inp:
+                parts.extend([f"--{key}", str(inp[key])])
         return shlex.join(parts)
     parts = [str(inp["path"])]
     if inp.get("no_llm"):
@@ -375,6 +392,7 @@ def echo(call: Call, *, by: str, file: str | None = None) -> str:
     if file is not None:
         suites = inp.get("suites")
         arg_text = f"on file={file}" + (f", suites={','.join(suites)}" if suites else "")
+        arg_text += "".join(f", {k}={inp[k]}" for k in ("depth", "breadth") if k in inp)
     else:
         shown: list[str] = []
         for field_name, info in spec.input_model.model_fields.items():

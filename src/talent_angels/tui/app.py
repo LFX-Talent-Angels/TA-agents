@@ -132,6 +132,7 @@ def main(argv: Sequence[str] | None = None, *, registry: SuiteRegistry | None = 
         ["discover"],
         ["roadmap"],
         ["successors"],
+        ["predecessors"],
         ["capabilities"],
         ["run"],
     ):
@@ -230,7 +231,7 @@ def main(argv: Sequence[str] | None = None, *, registry: SuiteRegistry | None = 
             else:
                 label = "Looking that up…" if kind == "map" else "Thinking…"
             if batch:
-                # /map /discover /roadmap /successors /tag change nothing but the copy of the
+                # /map /discover /roadmap /successors /predecessors /tag change only the copy of the
                 # state and their own files, so they run behind the same Esc watcher; they stop
                 # at the next item and write nothing. Esc waits for them to stop (they are not
                 # abandoned), so "Stopped" is never printed while a file can still be written.

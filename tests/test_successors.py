@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from talent_angels.skills.roadmap import successors
+from talent_angels.skills.roadmap import predecessors, successors
 from tests.fakes.order_suite import OrderSuite, edge, node, registry
 
 
@@ -184,3 +184,92 @@ def test_a_broken_taxonomy_is_an_error_status_and_the_meaning_is_printed() -> No
     assert data["suites"]["esco"]["status"] == "ok"
     assert data["policy"] == "learn-order-v1"
     assert "only items marked stated_prerequisite" in data["meaning"]
+
+
+# ---- predecessors: the mirror walk -----------------------------------------------------------
+
+
+def _before() -> OrderSuite:
+    base = _skill("x", "base", "sector-specific")
+    need = _skill("need", "needed first", "occupation-specific")
+    deeper = _skill("deep", "needed before that", "cross-sector")
+    broad = _skill("broad", "broader skill", "cross-sector")
+    early = _skill("early", "related earlier", "transversal")
+    same = _skill("same", "related same", "sector-specific")
+    late = _skill("late", "related later", "occupation-specific")
+    after = _skill("after", "needs the base", "transversal")
+    narrow = _skill("narrow", "narrower skill", "transversal")
+    under = _skill("uh", "above the hub", "transversal")
+    link = lambda a, b, kind: edge("RELATED_TO", a, b, relation_type=kind)  # noqa: E731
+    edges = [
+        link(base, need, "essential"),  # base needs it: it comes first
+        link(need, deeper, "essential"),
+        link(after, base, "essential"),  # needs base: comes after
+        edge("BROADER_THAN", base, broad),  # outgoing = broader
+        edge("BROADER_THAN", narrow, base),
+        edge("BROADER_THAN", base, HUB),
+        edge("BROADER_THAN", HUB, under),  # behind the hub: never reached
+        link(base, early, "optional"),
+        link(same, base, "optional"),
+        link(base, late, "optional"),
+    ]
+    nodes = [base, need, deeper, broad, early, same, late, after, narrow, under, HUB]
+    return OrderSuite(nodes, edges)
+
+
+def test_predecessors_stated_then_policy_with_edges_from_earlier_to_later() -> None:
+    data = predecessors(registry(esco=_before()), "esco:x", depth=3, breadth=10)
+
+    part = data["suites"]["esco"]
+    assert data["direction"] == "before"
+    assert [(n["id"].split(":")[1], n["depth"]) for n in part["nodes"]] == [
+        ("x", 0),
+        ("need", 1),
+        ("early", 1),
+        ("broad", 1),
+        ("grp", 1),
+        ("deep", 2),
+    ]
+    assert [(e["from_id"], e["to_id"], e["kind"], e["reason"]) for e in part["edges"]] == [
+        ("esco:need", "esco:x", "stated", "esco:essential"),
+        ("esco:early", "esco:x", "policy", "esco:related-earlier-reuse"),
+        ("esco:broad", "esco:x", "policy", "esco:broader"),
+        ("esco:grp", "esco:x", "policy", "esco:broader"),
+        ("esco:deep", "esco:need", "stated", "esco:essential"),
+    ]
+
+
+def test_predecessors_keep_the_caps_and_never_repeat_a_node() -> None:
+    reg = registry(esco=_before())
+
+    assert _ids(predecessors(reg, "esco:x", depth=1, breadth=2)) == ["x", "need", "early"]
+    capped = predecessors(reg, "esco:x", breadth=10, max_nodes=2)
+    assert capped["suites"]["esco"]["warnings"] == ["max_nodes:2"]
+    ids = _ids(predecessors(reg, "esco:x", depth=4, breadth=10))
+    assert len(ids) == len(set(ids))
+    with pytest.raises(ValueError):
+        predecessors(reg, "esco:x", depth=5)
+
+
+def test_sfia_predecessors_are_the_previous_levels_and_a_bare_skill_has_none() -> None:
+    part = predecessors(registry(sfia=_sfia()), "sfia:level:prog:4", depth=4)["suites"]["sfia"]
+
+    assert [n["id"] for n in part["nodes"]] == [
+        "sfia:level:prog:4",
+        "sfia:level:prog:3",
+        "sfia:level:prog:2",
+    ]
+    assert [(e["from_id"], e["to_id"], e["kind"], e["reason"]) for e in part["edges"]] == [
+        ("sfia:level:prog:3", "sfia:level:prog:4", "stated", "sfia:previous-level"),
+        ("sfia:level:prog:2", "sfia:level:prog:3", "stated", "sfia:previous-level"),
+    ]
+    bare = predecessors(registry(sfia=_sfia()), "sfia:prog")["suites"]["sfia"]
+    assert (bare["status"], len(bare["nodes"]), bare["edges"]) == ("ok", 1, [])
+
+
+def test_predecessors_never_invent_an_order_for_other_taxonomies() -> None:
+    onet = OrderSuite([], [])
+    data = predecessors(registry(esco=_before(), onet=onet), "esco:x")
+
+    assert data["suites"]["onet"]["status"] == "no_order_data"
+    assert onet.calls == []

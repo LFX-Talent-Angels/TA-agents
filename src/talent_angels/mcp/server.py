@@ -65,7 +65,7 @@ from talent_angels.skills.connect.neighbourhood import (
     map_route,
 )
 from talent_angels.skills.roadmap import DEFAULT_MAX_NODES as SUCCESSORS_MAX_NODES
-from talent_angels.skills.roadmap import MAX_PER_STEP, roadmap, successors
+from talent_angels.skills.roadmap import MAX_PER_STEP, predecessors, roadmap, successors
 from talent_angels.suites import (
     SuiteRegistry,
     SuiteRuntime,
@@ -86,8 +86,9 @@ Read-only access to the Talent Angels taxonomy graphs (ESCO, O*NET, SFIA, BLS
 and JobTech, as far as they are registered and loaded) through the suite
 contract: search_nodes, get_neighbors, enumerate_paths, score_paths, plus
 map_neighbors (a multi-hop get_neighbors), discover_map (how a list of items
-connects), roadmap (what to learn from A to B, in order), successors (what comes
-after a skill) and pathfind (the skill gap and ranked routes between two occupations).
+connects), roadmap (what to learn from A to B, in order), successors and
+predecessors (what comes after, or before, a skill) and pathfind (the skill gap
+and ranked routes between two occupations).
 `capabilities` lists everything the engine can do (name, question, input and output JSON Schema,
 cost, determinism); `run` runs any one of them by name; `tag` (batch-tag documents) is long, so
 use `start_job`, `job_status` and `cancel_job`. Pass the
@@ -183,6 +184,40 @@ SuiteArg = Annotated[
         )
     ),
 ]
+
+
+def _walk_tool(walk: Callable[..., dict[str, Any]]) -> Callable[..., OrderPayload]:
+    """The one tool body behind `successors` and `predecessors`."""
+
+    def tool(
+        ctx: ToolContext,
+        start: Annotated[str, Field(description="Node ID or name of the skill.")],
+        suites: Annotated[
+            list[str] | None, Field(description="Subset of taxonomies; omit for all.")
+        ] = None,
+        depth: Annotated[int, Field(ge=1, le=MAX_DEPTH, description="Levels of the tree.")] = 2,
+        breadth: Annotated[
+            int, Field(ge=1, le=MAX_BREADTH, description="Children kept per node.")
+        ] = 4,
+        max_nodes: Annotated[
+            int, Field(ge=1, le=DEFAULT_MAX_NODES, description="Hard cap on nodes per taxonomy.")
+        ] = SUCCESSORS_MAX_NODES,
+    ) -> OrderPayload:
+        session = ctx.request_context.lifespan_context
+        try:
+            found = walk(
+                session.registry,
+                start,
+                suites=suites,
+                depth=depth,
+                breadth=breadth,
+                max_nodes=max_nodes,
+            )
+        except (ValueError, UnknownSuiteError) as exc:
+            return OrderPayload(warnings=[f"invalid_input:{exc}"])
+        return OrderPayload.model_validate(found)
+
+    return tool
 
 
 def build_server(*, registry: SuiteRegistry | None = None) -> MCPServer[SuiteSession]:
@@ -690,7 +725,7 @@ syllabus or advice. {_ID_DOC}""",
             return OrderPayload(warnings=[f"invalid_input:{exc}"])
         return OrderPayload.model_validate(found)
 
-    @server.tool(
+    server.tool(
         name="successors",
         title="What comes after a skill",
         description=f"""\
@@ -708,34 +743,25 @@ followed only to the next level of the same skill. Each edge has
 
 The result is ordered by learn-order-v1 over official taxonomy data: only `stated` edges are
 prerequisites stated by a taxonomy. It is evidence, not a syllabus. {_ID_DOC}""",
-    )
-    def successors_tool(
-        ctx: ToolContext,
-        start: Annotated[str, Field(description="Node ID or name of the skill.")],
-        suites: Annotated[
-            list[str] | None, Field(description="Subset of taxonomies; omit for all.")
-        ] = None,
-        depth: Annotated[int, Field(ge=1, le=MAX_DEPTH, description="Levels of the tree.")] = 2,
-        breadth: Annotated[
-            int, Field(ge=1, le=MAX_BREADTH, description="Children kept per node.")
-        ] = 4,
-        max_nodes: Annotated[
-            int, Field(ge=1, le=DEFAULT_MAX_NODES, description="Hard cap on nodes per taxonomy.")
-        ] = SUCCESSORS_MAX_NODES,
-    ) -> OrderPayload:
-        session = ctx.request_context.lifespan_context
-        try:
-            found = successors(
-                session.registry,
-                start,
-                suites=suites,
-                depth=depth,
-                breadth=breadth,
-                max_nodes=max_nodes,
-            )
-        except (ValueError, UnknownSuiteError) as exc:
-            return OrderPayload(warnings=[f"invalid_input:{exc}"])
-        return OrderPayload.model_validate(found)
+    )(_walk_tool(successors))
+
+    server.tool(
+        name="predecessors",
+        title="What comes before a skill",
+        description=f"""\
+A tree of what comes before `start`, to `depth` steps back and `breadth` parents per node, at
+most `max_nodes` nodes per taxonomy. Deterministic, no model call. Policy `learn-order-v1`.
+
+`start` is a node ID or a name, resolved as in `map_neighbors`. Parents, ESCO: `stated` are the
+skills `start` needs (essential); `policy` are its broader skills and the related skills of an
+earlier reuse level. SFIA: the previous level of the skill (`stated`). Same order, caps and rules
+as `successors`. A node's `depth` counts steps back; an edge runs from the earlier skill to the
+later one, and the result has `direction: "before"`. O*NET, BLS and JobTech have no order data
+for a skill (`no_order_data`).
+
+The result is ordered by learn-order-v1 over official taxonomy data: only `stated` edges are
+prerequisites stated by a taxonomy. It is evidence, not a syllabus. {_ID_DOC}""",
+    )(_walk_tool(predecessors))
 
     @server.tool(
         name="pathfind",

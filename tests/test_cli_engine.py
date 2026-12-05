@@ -19,7 +19,8 @@ def test_capabilities_lists_one_line_each_and_json_has_the_schemas(
     assert main(["capabilities"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert [ln.split()[0] for ln in lines] == [
-        "locate", "connect", "pathfind", "map", "discover", "roadmap", "successors", "tag",
+        "locate", "connect", "pathfind", "map", "discover", "roadmap", "successors",
+        "predecessors", "tag",
     ]  # fmt: skip
     assert (
         "[cli: roadmap, slash: roadmap, mcp: roadmap, http: /v1/capabilities/roadmap]" in lines[5]
@@ -27,7 +28,7 @@ def test_capabilities_lists_one_line_each_and_json_has_the_schemas(
 
     assert main(["capabilities", "--json"]) == 0
     full = json.loads(capsys.readouterr().out)
-    assert len(full["capabilities"]) == 8 and full["capabilities"][0]["input_schema"]
+    assert len(full["capabilities"]) == 9 and full["capabilities"][0]["input_schema"]
 
 
 def test_run_prints_the_result_and_its_output_is_the_roadmap_json(

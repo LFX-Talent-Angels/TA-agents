@@ -14,6 +14,7 @@ from talent_angels.engine.inputs import (  # noqa: F401  re-exported for the HTT
     DiscoverRequest,
     MapRequest,
     PathfindRequest,
+    PredecessorsRequest,
     RoadmapRequest,
     SuccessorsRequest,
     _Request,

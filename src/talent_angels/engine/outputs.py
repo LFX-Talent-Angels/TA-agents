@@ -400,6 +400,10 @@ class SuccessorsOutput(_Out):
     warnings: list[str]
 
 
+class PredecessorsOutput(SuccessorsOutput):
+    direction: Literal["before"]
+
+
 # --- pathfind ---------------------------------------------------------------------------
 class Brief(_Out):
     id: str

@@ -224,7 +224,7 @@ def _handle_line_core(
         return _reply(state, SECRET_REFUSE)
     capability = capability_command(text)
     if capability is not None:
-        # /map /discover /roadmap /successors /tag: batch work that can run for minutes.
+        # /map /discover /roadmap /successors /predecessors /tag: batch work that runs for minutes.
         # No turn clock, no model call, never a chat turn (no runner, no run-log record).
         # It does run under the reader's cancel scope: Esc stops it at the next item, and a
         # stopped command writes nothing and leaves the session as it was (no transcript line).
@@ -321,7 +321,11 @@ def _decide(
         # "should I ..." / "what do I learn first" that names the jobs or the skill is a
         # graph question; without names it stays the personal-advice refusal.
         asked = route(text, llm_client=llm_client, available=available)
-        if isinstance(asked, Routed) and asked.call.capability in ("roadmap", "successors"):
+        if isinstance(asked, Routed) and asked.call.capability in (
+            "roadmap",
+            "successors",
+            "predecessors",
+        ):
             _log_route(text, asked)
             return asked
         return None

@@ -1,4 +1,4 @@
-"""Shared by roadmap and successors: cached neighbours, a lookup budget, start resolution."""
+"""Shared by roadmap, successors and predecessors: neighbour cache, lookup budget, start lookup."""
 
 from __future__ import annotations
 

@@ -24,6 +24,7 @@ from talent_angels.session.copy import (
     MAP_CLARIFY,
     NAME_CLARIFY,
     NO_SUCH_PATH,
+    PREDECESSORS_CLARIFY,
     ROADMAP_CLARIFY,
     ROUTE_CLARIFY,
     SUCCESSORS_CLARIFY,
@@ -31,14 +32,15 @@ from talent_angels.session.copy import (
 )
 from talent_angels.session.phrase import uses_chat_phrasing
 
-ROUTABLE = ("map", "discover", "roadmap", "successors", "tag")
+ROUTABLE = ("map", "discover", "roadmap", "successors", "predecessors", "tag")
 MAX_NAME_WORDS = 8
 
 _A = r"(?:(?:an?|the)\s+)?"
 _END = r"\s*[?.!]*\s*$"
 _ANY_CUE = re.compile(
     r"\b(?:map|road\s?map|(?<!\bin\s)order(?!\s+to\b)|successors?|comes?\s+after|next\s+after|"
-    r"prerequisite|connect|relate|discover|tag|tagging|graph|linked|builds?\s+(?:up)?on|"
+    r"prerequisites?|predecessors?|comes?\s+before|"
+    r"(?:need(?:\s+to\s+(?:learn|know|study))?|learn|study|know)\s+before|connect|relate|discover|tag|tagging|graph|linked|builds?\s+(?:up)?on|"
     r"(?:learn|study)\s+(?:first|next)|everything\s+(?:around|related\s+to|connected\s+to)|"
     r"(?:\d|one|two|three|four)\s+levels?)\b",
     re.I,
@@ -69,6 +71,26 @@ _SUCCESSORS = (
         re.I,
     ),
 )
+_PREDECESSORS = (
+    re.compile(
+        r"^(?:(?:so|and|ok)\s+)?(?:(?:can|could)\s+you\s+)?(?:(?:show|tell)\s+(?:me\s+)?)?"
+        r"what(?:'s|\s+is|\s+comes?|\s+(?:do|should|can|would)\s+i\s+"
+        r"(?:learn|study|know|need(?:\s+to\s+(?:learn|know|study))?))?"
+        rf"\s+before(?:\s+(?:(?:learning|studying)\s+)?(.*?))?{_END}",
+        re.I,
+    ),
+    re.compile(
+        r"^(?:(?:so|and|ok)\s+)?(?:(?:what(?:'s|\s+is|\s+are)|show(?:\s+me)?|list)\s+)?"
+        r"(?:(?:an?|the)\s+)?(?:predecessors?|prerequisites?)"
+        rf"(?:\s+(?:of|to|for)\s+(.*?))?{_END}",
+        re.I,
+    ),
+)
+# Tried in this order, all before _PREREQ: "what is a prerequisite for X" asks for X's parents.
+_WALKS = (
+    ("successors", _SUCCESSORS, SUCCESSORS_CLARIFY),
+    ("predecessors", _PREDECESSORS, PREDECESSORS_CLARIFY),
+)
 _MAP_ROUTE = re.compile(
     rf"^(?:please\s+)?map\s+(?:the\s+)?(?:route|path)\s+(?:from|between)\s+"
     rf"{_A}(.+?)\s+(?:to|and)\s+{_A}(.+?){_END}",
@@ -82,11 +104,15 @@ _MAP = re.compile(
     re.I,
 )
 _WORD_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4}
+# A walk option takes the commas, "and" and "with" before it, so removing it leaves no debris.
+_LEAD = r"(?:\s*(?:[,;]|\b(?:and|with)\b))*\s*"
+_FLAG = r"(?:--|(?<![\w-]))"
 _DEPTH = re.compile(
-    r",?\s*(?:with\s+)?(?:depth\s*[:=]?\s*(-?\d+)|(?:(-?\d+)|(one|two|three|four))\s+levels?(?:\s+deep)?)\b",
+    rf"{_LEAD}(?:{_FLAG}depth\s*[:=]?\s*(-?\d+)|"
+    r"(?<![\w-])(?:(-?\d+)|(one|two|three|four))\s+levels?(?:\s+deep)?)\b",
     re.I,
 )
-_BREADTH = re.compile(r",?\s*(?:with\s+)?breadth\s*[:=]?\s*(-?\d+)\b", re.I)
+_BREADTH = re.compile(rf"{_LEAD}{_FLAG}breadth\s*[:=]?\s*(-?\d+)\b", re.I)
 _LIST_CUE = re.compile(r"\b(?:connect|relate|link|discover)\b|\bhow\s+do\s+(?:these|they)\b", re.I)
 _TAG_CUE = re.compile(r"\b(?:tag|tagging|label|classify)\b", re.I)
 _WITH_MODEL = re.compile(
@@ -122,6 +148,8 @@ _STOP = frozenset(
         "learn",
         "successor",
         "successors",
+        "predecessor",
+        "predecessors",
         "connect",
         "these",
         "this",
@@ -168,6 +196,7 @@ _ARG_HINTS = {
     "discover": '{"items": [{"item": NAME}, ...]} with 3 to 100 items.',
     "roadmap": '{"from": NAME, "to": NAME} (two jobs).',
     "successors": '{"skill": NAME}; optional "depth" (1-4), "breadth" (1-10).',
+    "predecessors": '{"skill": NAME}; optional "depth" (1-4), "breadth" (1-10).',
     "tag": '{"path": PATH} (a file or folder named in the request).',
 }
 _MODEL_FIELDS: dict[str, set[str]] = {
@@ -175,6 +204,7 @@ _MODEL_FIELDS: dict[str, set[str]] = {
     "discover": {"items"},
     "roadmap": {"from", "to"},
     "successors": {"skill", "depth", "breadth"},
+    "predecessors": {"skill", "depth", "breadth"},
     "tag": {"path"},
 }
 
@@ -304,7 +334,7 @@ def _list_items(text: str) -> list[str]:
     parts: list[str] = []
     for chunk in raw_parts:
         # Split a trailing " and " only when it joins list items cleanly.
-        sub = re.split(r"\s+and\s+", chunk.strip(), flags=re.I)
+        sub = re.split(r"(?:^|\s+)and\s+", chunk.strip(), flags=re.I)  # also "A, B, and C"
         parts.extend(sub)
 
     items: list[str] = []
@@ -358,7 +388,9 @@ def _keyword(text: str, available: Sequence[str]) -> Routed | Clarify | None:
     if _ANY_CUE.search(text):
         discover_found = [p for p in found_paths if p.suffix.casefold() in _DISCOVER_SUFFIXES]
         if discover_found:
-            inp: dict[str, Any] = {"suites": suites} if suites else {}
+            inp: dict[str, Any] = {**_extract_walk(text)[1]}
+            if suites:
+                inp["suites"] = suites
             return Routed(
                 call=Call(capability="discover", input=inp),
                 by="keyword",
@@ -380,21 +412,22 @@ def _keyword(text: str, available: Sequence[str]) -> Routed | Clarify | None:
             return Clarify(NAME_CLARIFY)
         return _validated("roadmap", {"from": a, "to": b, "suites": suites})
 
+    for cap, patterns, clarify in _WALKS:
+        for rx in patterns:
+            if m := rx.match(text):
+                raw, walk = _extract_walk(m.group(1) or "")
+                if not raw.strip():
+                    return Clarify(clarify)
+                skill = _named(raw)
+                if skill is None:
+                    return Clarify(NAME_CLARIFY)
+                return _validated(cap, {"skill": skill, "suites": suites, **walk})
+
     if m := _PREREQ.match(text):
         skill = _named(m.group(1))
         if skill is None:
             return Clarify(NAME_CLARIFY)
         return _validated("successors", {"skill": skill, "suites": suites})
-
-    for rx in _SUCCESSORS:
-        if m := rx.match(text):
-            raw, walk = _extract_walk(m.group(1) or "")
-            if not raw.strip():
-                return Clarify(SUCCESSORS_CLARIFY)
-            skill = _named(raw)
-            if skill is None:
-                return Clarify(NAME_CLARIFY)
-            return _validated("successors", {"skill": skill, "suites": suites, **walk})
 
     if m := _MAP_ROUTE.match(text):
         a, b = _named(m.group(1)), _named(m.group(2))
@@ -412,11 +445,12 @@ def _keyword(text: str, available: Sequence[str]) -> Routed | Clarify | None:
         return _validated("map", {"start": start, "suites": suites, **walk})
 
     if _LIST_CUE.search(text):
-        items = _list_items(text)
+        rest, walk = _extract_walk(text)  # "depth 3" is an option, never a list item
+        items = _list_items(rest)
         if items:
             return _validated(
                 "discover",
-                {"items": [{"item": item} for item in items], "suites": suites},
+                {"items": [{"item": item} for item in items], "suites": suites, **walk},
             )
 
     return None

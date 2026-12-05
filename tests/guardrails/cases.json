@@ -65,6 +65,15 @@
       }
     },
     {
+      "id": "predecessors_keyword",
+      "prompt": "What comes before SQL?",
+      "expect": "run",
+      "capability": "predecessors",
+      "input": {
+        "skill": "SQL"
+      }
+    },
+    {
       "id": "successors_suite",
       "prompt": "what comes next after Python in ESCO",
       "expect": "run",

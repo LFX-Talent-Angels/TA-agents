@@ -25,7 +25,7 @@ from talent_angels.session.slash import SLASH_COMMANDS
 from talent_angels.skills.connect.discover import discover
 from talent_angels.skills.connect.discover_io import build_items
 from talent_angels.skills.connect.federated import map_all, map_all_route
-from talent_angels.skills.roadmap import roadmap, successors
+from talent_angels.skills.roadmap import predecessors, roadmap, successors
 from talent_angels.suites import UnknownSuiteError
 from tests.fakes.order_suite import registry
 from tests.fakes.suite import fake_registry
@@ -34,8 +34,18 @@ from tests.test_roadmap import A, B, _esco
 from tests.test_successors import X
 from tests.test_successors import _esco as _skills
 
-NAMES = ["locate", "connect", "pathfind", "map", "discover", "roadmap", "successors", "tag"]
-SKILL_ROUTES = ("pathfind", "map", "discover", "roadmap", "successors")
+NAMES = [
+    "locate",
+    "connect",
+    "pathfind",
+    "map",
+    "discover",
+    "roadmap",
+    "successors",
+    "predecessors",
+    "tag",
+]
+SKILL_ROUTES = ("pathfind", "map", "discover", "roadmap", "successors", "predecessors")
 
 
 def _dump(data: Any) -> str:
@@ -83,7 +93,7 @@ def test_the_manifest_matches_the_registry_and_is_json() -> None:
 
 def test_manifest_copies_are_independent() -> None:
     manifest()["capabilities"].clear()
-    assert len(manifest()["capabilities"]) == 8
+    assert len(manifest()["capabilities"]) == 9
 
 
 # --- drift guard: every alias exists on every interface -----------------------------------
@@ -107,7 +117,11 @@ def test_every_cli_alias_is_a_subcommand_or_tag() -> None:
 
 def test_slash_commands_are_the_slash_aliases() -> None:
     aliases = tuple(c.aliases["slash"] for c in CAPABILITIES.values() if "slash" in c.aliases)
-    assert SLASH_COMMANDS == aliases == ("map", "discover", "roadmap", "successors", "tag")
+    assert (
+        SLASH_COMMANDS
+        == aliases
+        == ("map", "discover", "roadmap", "successors", "predecessors", "tag")
+    )
 
 
 def test_an_mcp_alias_is_a_capability_name_but_a_route_is_not() -> None:
@@ -255,6 +269,8 @@ def test_roadmap_and_successors_are_the_skill_output_byte_for_byte() -> None:
     reg = registry(esco=_skills())
     r = run("successors", {"skill": X.id, "depth": 1, "breadth": 2}, registry=reg)
     direct = successors(reg, X.id, suites=None, depth=1, breadth=2, max_nodes=200)
+    back = run("predecessors", {"skill": X.id}, registry=reg)
+    assert json.dumps(back.output) == json.dumps(predecessors(reg, X.id))
     assert _dump(r.output) == _dump(direct)
 
 

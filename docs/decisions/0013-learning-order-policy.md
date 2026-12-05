@@ -72,3 +72,23 @@ items marked stated_prerequisite are prerequisites stated by a taxonomy"*.
 - Changing the rules means a new policy name (`learn-order-v2`), never a silent change.
 - If a suite later publishes real prerequisite edges, or a university's curriculum is loaded as
   its own graph, rule 1 takes them with no other change.
+
+## Amendment (2026-12-05): Predecessors(X)
+
+The mirror of Successors(X): a tree of what comes before a skill, under the same
+`learn-order-v1`. It adds a question and changes no existing result.
+
+- **Parents of X:**
+  - ESCO stated: the skills X needs (an essential link where X is the one that needs the other),
+    reason `esco:essential`.
+  - ESCO policy: X's broader skill (`BROADER_THAN` read upward, `esco:broader`) and related
+    (non-essential) skills with an earlier reuse level than X (`esco:related-earlier-reuse`),
+    under the same `related_pool` cap.
+  - SFIA: the previous level of the skill, stated (`sfia:previous-level`). A skill with no level
+    has no parents.
+  - Any other taxonomy: `no_order_data`. An order is never invented.
+- **Order and rules:** as for Successors: stated first, then reuse level, label and node ID;
+  depth 1–4, breadth 1–10 and `max_nodes` caps; no node repeated; hubs shown but not expanded;
+  no model call.
+- **Shape:** the Successors JSON plus `direction: "before"`. A node's `depth` counts steps back
+  from X, and each edge runs from the earlier skill (`from_id`) to the later one (`to_id`).

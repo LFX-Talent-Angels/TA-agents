@@ -31,16 +31,19 @@ COMMANDS_BLOCK = (
     "skills connects\n"
     "- `/roadmap FROM | TO` — what to learn to get from one job to another, in order\n"
     "- `/successors SKILL [--depth N --breadth N]` — what comes after a skill\n"
+    "- `/predecessors SKILL [--depth N --breadth N]` — what comes before a skill\n"
     "- `/tag PATH [--no-llm --limit N --suites a,b]` — tag documents against the taxonomies "
     "(can take minutes)\n"
     "- `/quit` or `/exit` — leave\n"
     "\n"
-    "`/map`, `/discover`, `/roadmap`, `/successors` and `/tag` print a short summary and "
+    "`/map`, `/discover`, `/roadmap`, `/successors`, `/predecessors` and `/tag` print a short "
+    "summary and "
     "write the full result as files under your TA home, `outputs/` (JSON, and a web page "
     "to open in a browser); they never call the model (except `/tag` without `--no-llm`).\n\n"
     "Press `esc` while a question or a long command is running to stop it.\n\n"
     "Or just say it: “roadmap from data analyst to data scientist”, “what comes after Python”, "
-    "“map Python 2 levels”, “connect these: SQL, Python, statistics”, “tag ./my-folder”."
+    "“what comes before Python”, “map Python 2 levels”, “connect these: SQL, Python, "
+    "statistics”, “tag ./my-folder”."
 )
 STOPPED = "Stopped. Nothing was written."
 
@@ -88,13 +91,15 @@ SECRET_REFUSE = (
 )
 ROUTE_CLARIFY = (
     "I couldn't tell which of these you want: “roadmap from data analyst to data "
-    "scientist”, “what comes after Python”, “map Python 2 levels”, “connect these: "
+    "scientist”, “what comes after Python”, “what comes before Python”, “map Python 2 "
+    "levels”, “connect these: "
     "SQL, Python, statistics”, or “tag ./my-folder”. Nothing was run."
 )
 ROADMAP_CLARIFY = (
     "Which two jobs? Say: roadmap from data analyst to data scientist. Nothing was run."
 )
 SUCCESSORS_CLARIFY = "After which skill? Say: what comes after Python. Nothing was run."
+PREDECESSORS_CLARIFY = "Before which skill? Say: what comes before Python. Nothing was run."
 MAP_CLARIFY = "Map what? Say: map Python, or map the route from nurse to midwife. Nothing was run."
 NAME_CLARIFY = (
     "That doesn't look like one job or skill name. Give just the name, for example: "

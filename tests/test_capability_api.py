@@ -128,12 +128,13 @@ def test_tag_is_not_exposed_over_http() -> None:
 
 
 # --- the engine front door: manifest, /v1/run, jobs ---------------------------------------
-def test_the_manifest_lists_the_eight_capabilities_with_schemas() -> None:
+def test_the_manifest_lists_the_nine_capabilities_with_schemas() -> None:
     r = _client(fake_registry()).get("/v1/capabilities")
     assert r.status_code == 200
     m = r.json()
     assert [c["name"] for c in m["capabilities"]] == [
-        "locate", "connect", "pathfind", "map", "discover", "roadmap", "successors", "tag",
+        "locate", "connect", "pathfind", "map", "discover", "roadmap", "successors",
+        "predecessors", "tag",
     ]  # fmt: skip
     assert all(c["input_schema"] and c["output_schema"] for c in m["capabilities"])
     assert [c["name"] for c in m["capabilities"] if c["uses_model"]] == ["tag"]

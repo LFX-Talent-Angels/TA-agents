@@ -267,6 +267,7 @@ ta-agent discover items.csv --nodes discovery.json           # rerun from the re
 ta-agent roadmap "data analyst" "data scientist"             # what to learn, in which order
 ta-agent roadmap onet:occupation:15-2051.01 onet:occupation:15-2051.00 --suites onet
 ta-agent successors "Python (computer programming)" --depth 2 --breadth 4   # what comes after
+ta-agent predecessors "Python (computer programming)"                      # what comes before
 ```
 
 `ta-agent discover` takes `.txt` (one item per line), `.csv`/`.xlsx` (column `item`, else
@@ -291,7 +292,8 @@ a prerequisite, every other place comes from the policy. `ta-agent successors X 
 [--depth 1..4] [--breadth 1..10] [--max-nodes N]` prints the tree of what comes after a skill
 (ESCO: skills that need it, narrower and related later-level skills; SFIA: the next level), each
 edge `kind: stated|policy`. Names resolve as in `map` (a clear match only, else `ambiguous` with
-candidates; node IDs are always accepted); a taxonomy with no order data says `no_order_data`.
+candidates; node IDs are always accepted); `ta-agent predecessors X` is the mirror (ESCO: the
+skills it needs, broader and related earlier-level skills; SFIA: the previous level). A taxonomy with no order data says `no_order_data`.
 The chat path card ("path from my job to my goal") adds a short "Learning order" section. It is
 evidence, not a syllabus. See
 [`docs/decisions/0013-learning-order-policy.md`](./docs/decisions/0013-learning-order-policy.md).
@@ -305,8 +307,8 @@ Expect JSON with `plan`, `answer`, `tools`, `tokens`, `cost_usd`.
 | Ambiguous *developer* | Locate + clarification, no neighbors |
 | Path / gap from A to B | Pathfind: the real skill gap, routes, and a full-retrain flag when the gap is too large |
 
-Every capability (map, discover, roadmap, successors, pathfind, tag) is reachable from the CLI,
-the chat (`/map`, `/discover`, `/roadmap`, `/successors`, `/tag`), MCP and HTTP: see
+Every capability (map, discover, roadmap, successors, predecessors, pathfind, tag) is reachable from the CLI,
+the chat (`/map`, `/discover`, `/roadmap`, `/successors`, `/predecessors`, `/tag`), MCP and HTTP: see
 [`docs/interfaces.md`](./docs/interfaces.md) for the matrix and example calls. The engine lists
 what it can do (`GET /v1/capabilities`, MCP `capabilities`, `ta-agent capabilities`) and runs any
 of it by name (`POST /v1/run`, MCP `run`, `ta-agent run`): that manifest is the one declaration.
@@ -323,7 +325,7 @@ Endpoints: `GET /v1/health` (per suite + LLM), `POST /v1/query`,
 `POST /v1/sessions` → `session_id` (pass it in later queries for follow-ups
 like "what skills does it need?"), `GET /v1/sessions/{id}/history`,
 `DELETE /v1/sessions/{id}` (forget one conversation); the deterministic
-capabilities `POST /v1/capabilities/{pathfind,map,discover,roadmap,successors}`
+capabilities `POST /v1/capabilities/{pathfind,map,discover,roadmap,successors,predecessors}`
 (no model call; `curl` examples in [`docs/interfaces.md`](./docs/interfaces.md)), the engine front
 door `GET /v1/capabilities` and `POST /v1/run`, and `POST /v1/jobs` (+ `GET /v1/jobs/{id}`,
 `POST /v1/jobs/{id}/cancel`) for `tag`, the minutes-long batch (starting one needs

@@ -42,7 +42,9 @@ def _files(command: str) -> list[Path]:
     return sorted(p for p in outputs_dir().glob(f"{command}-*/*") if p.is_file())
 
 
-@pytest.mark.parametrize("name", ["map", "discover", "roadmap", "successors", "tag"])
+@pytest.mark.parametrize(
+    "name", ["map", "discover", "roadmap", "successors", "predecessors", "tag"]
+)
 def test_each_command_parses_and_is_in_help(name: str) -> None:
     parsed = parse_command(f"/{name} some thing --depth 2")
     assert parsed is not None and parsed.name == name and parsed.argument == "some thing --depth 2"
@@ -113,6 +115,7 @@ def test_tag_runs_the_batch_without_a_model(tmp_path: Path) -> None:
         ("/roadmap just-one", "FROM | TO"),
         ("/roadmap a | b --per-step 0", "--per-step"),
         ("/successors", "skill"),
+        ("/predecessors", "skill"),
         ("/successors x --depth zero", "--depth"),
         ("/discover", "file"),
         ("/discover /no/such/file.csv", "/no/such/file.csv"),
@@ -174,3 +177,14 @@ def test_an_unexpected_error_never_echoes_its_message_into_the_chat(monkeypatch,
 def test_chat_summaries_use_plain_words_for_status_codes() -> None:
     text = _say("/map zzzz-no-such-thing --suites fake --depth 1", fake_registry())
     assert "fake no clear match" in text and "not_found" not in text
+
+
+def test_predecessors_writes_its_own_files_and_says_before() -> None:
+    reg = registry(esco=_skills())
+
+    text = _say(f"/predecessors {X.id} --depth 1", reg)
+
+    assert f'What comes before "{X.id}"' in text and "prerequisite of base" in text
+    [page, out] = _files("predecessors")
+    assert page.name == "predecessors.html" and "1 step before" in page.read_text()
+    assert json.loads(out.read_text())["direction"] == "before"

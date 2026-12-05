@@ -12,6 +12,7 @@ same graph data give the same JSON, byte for byte (no timestamps).
 | **discover**: how a list of roles and skills connects | `ta-agent discover items.csv` | `/discover items.csv` | `discover_map` | `POST /v1/capabilities/discover` |
 | **roadmap**: what to learn from job A to job B, in order (`learn-order-v1`) | `ta-agent roadmap "data analyst" "data scientist"` | `/roadmap data analyst \| data scientist` | `roadmap` | `POST /v1/capabilities/roadmap` |
 | **successors**: what comes after a skill (`learn-order-v1`) | `ta-agent successors "Python (computer programming)"` | `/successors Python (computer programming)` | `successors` | `POST /v1/capabilities/successors` |
+| **predecessors**: what comes before a skill (`learn-order-v1`) | `ta-agent predecessors "Python (computer programming)"` | `/predecessors Python (computer programming)` | `predecessors` | `POST /v1/capabilities/predecessors` |
 | **pathfind**: skill gap and ranked routes between two jobs | chat or API; `ta-agent map --route A B` maps around the best route | "path from nurse to data analyst" (the path card) | `pathfind` | `POST /v1/capabilities/pathfind` |
 | **tag**: batch-tag documents against the taxonomies | `ta-agent tag project/ --no-llm` | `/tag project/ --no-llm` | `start_job`, `job_status`, `cancel_job` | `POST /v1/jobs` (needs `TA_JOBS_ENABLED=1`; see [Jobs](#jobs-tag)) |
 | **locate**, **connect**: resolve text to nodes, one hop around a node | `ta-agent locate`, `connect` (chat turns) | plain questions | `search_nodes`, `get_neighbors` | `POST /v1/run` (the suite calls) |
@@ -63,7 +64,7 @@ curl -s localhost:8000/v1/run -H 'content-type: application/json' \
 ta-agent run roadmap '{"from": "data analyst", "to": "data scientist", "per_step": 5}'
 ```
 
-The existing `POST /v1/capabilities/{pathfind,map,discover,roadmap,successors}` routes now call
+The existing `POST /v1/capabilities/{pathfind,map,discover,roadmap,successors,predecessors}` routes now call
 the same engine and return the same JSON as before.
 
 ### Jobs (`tag`)
@@ -104,14 +105,14 @@ result to files**, printing their paths:
 
 `<TA home>` is `TA_AGENTS_HOME`, else `<repo>/.ta-agents` in a checkout (git-ignored), else
 `~/.ta-agents`. The folder name comes from the command line, so the same command writes the same
-folder and the same bytes; a rerun overwrites only its own files. `map`, `roadmap` and
-`successors` write `<command>.json` and `<command>.html` (a static page to open in a
+folder and the same bytes; a rerun overwrites only its own files. `map`, `roadmap`,
+`successors` and `predecessors` write `<command>.json` and `<command>.html` (a static page to open in a
 browser: light and dark, no script); `discover` writes `discovery.json`, `.xlsx` and `.html`;
 `tag` writes its workbook where the CLI does (inside the project folder).
 
 These commands are not chat turns: they run without the 45 s turn clock (a `/tag` or `/discover`
 can take minutes), make no model call (except `/tag` without `--no-llm`) and add nothing to the
-run-log. `/map`, `/roadmap` and `/successors` run through the engine, so a name over 1000
+run-log. `/map`, `/roadmap`, `/successors` and `/predecessors` run through the engine, so a name over 1000
 characters is now refused, as over HTTP. Bad input gives one
 line, never a traceback.
 
@@ -121,6 +122,7 @@ line, never a traceback.
 | `/discover` | `/discover FILE [--depth --breadth --suites --kinds --max-nodes --nodes discovery.json]` (`.txt`, `.csv`, `.xlsx`, `.json`; at most 100 items) |
 | `/roadmap` | `/roadmap FROM \| TO [--suites a,b] [--per-step 1..50]` |
 | `/successors` | `/successors SKILL [--suites a,b] [--depth --breadth --max-nodes]` |
+| `/predecessors` | `/predecessors SKILL [--suites a,b] [--depth --breadth --max-nodes]` |
 | `/tag` | `/tag PATH [--no-llm] [--limit N] [--rows 66-91] [--suites a,b] [--depth leaves\|headings\|all] [--profile P] [--refresh \| --fresh] [--workers N]` |
 
 **Two names are separated by `|`** (a pipe), always with the route flag or command that needs two:
@@ -128,7 +130,7 @@ line, never a traceback.
 A pipe is the one character that cannot be part of a job title. Names can be plain text (no
 quotes needed) or node IDs; wrap a path with spaces in quotes.
 
-On the command line, `--html PATH` on `map`, `roadmap` and `successors` also writes that page
+On the command line, `--html PATH` on `map`, `roadmap`, `successors` and `predecessors` also writes that page
 (the JSON still prints); `discover` always writes `discovery.html`. HTTP and MCP stay JSON-only.
 Press Esc during a chat `/discover` or `/tag` to stop it: it prints "Stopped. Nothing was
 written." (`/tag` keeps its ledger of finished units but never overwrites the workbook).
@@ -139,6 +141,7 @@ In `ta-agent`, you can ask in plain language instead of typing slash commands:
 
 - **roadmap:** `"roadmap from data analyst to data scientist"`, `"what's the order from data analyst to data scientist?"`
 - **successors:** `"what comes after Python"`, `"what comes next after SQL in ESCO"`
+- **predecessors:** `"what comes before Python"`, `"what do I need before Python"`, `"what should I learn before Python"`, `"prerequisites of Python"`
 - **map:** `"map Python 2 levels"`, `"map the route from nurse to physician"`
 - **discover:** `"connect these: SQL, Python, statistics, Tableau"`, `"how do the items in items.csv connect?"`
 - **tag:** `"tag ./my-folder"` (free, no model), `"tag ./my-folder with my model"` (shows cost basis and asks `yes` first)
@@ -151,7 +154,7 @@ ta-agent run <capability> "$(jq -c .input call.json)"
 
 ## Bring your own LLM
 
-Start `ta-agent` (asks on first interactive start), run `/connect` (`/login` is an alias), or run `ta-agent setup` from a terminal or script. Deterministic capabilities (`map`, `discover`, `roadmap`, `successors`, `tag --no-llm`) need no model at all.
+Start `ta-agent` (asks on first interactive start), run `/connect` (`/login` is an alias), or run `ta-agent setup` from a terminal or script. Deterministic capabilities (`map`, `discover`, `roadmap`, `successors`, `predecessors`, `tag --no-llm`) need no model at all.
 
 - `openai/...` → `OPENAI_API_KEY`
 - `anthropic/...` → `ANTHROPIC_API_KEY`
@@ -198,6 +201,10 @@ curl -s localhost:8000/v1/capabilities/roadmap -H 'content-type: application/jso
 # successors: skill, suites, depth, breadth, max_nodes
 curl -s localhost:8000/v1/capabilities/successors -H 'content-type: application/json' \
   -d '{"skill": "Python (computer programming)", "depth": 2, "breadth": 4}'
+
+# predecessors: the same fields; the result adds "direction": "before"
+curl -s localhost:8000/v1/capabilities/predecessors -H 'content-type: application/json' \
+  -d '{"skill": "Python (computer programming)", "depth": 2}'
 ```
 
 `pathfind` returns, per taxonomy: `status`, `start`, `target`, `confidence`, `gap`
@@ -209,8 +216,8 @@ card without the phrasing. The conversational endpoints (`/v1/query`, `/v1/capab
 ## MCP
 
 `ta-mcp` (see [`src/talent_angels/mcp/README.md`](../src/talent_angels/mcp/README.md)) serves the
-four suite-contract tools plus `map_neighbors`, `discover_map`, `roadmap`, `successors` and
-`pathfind`, and the engine tools `capabilities`, `run`, `start_job`, `job_status` and `cancel_job`. Example call (`pathfind`):
+four suite-contract tools plus `map_neighbors`, `discover_map`, `roadmap`, `successors`,
+`predecessors` and `pathfind`, and the engine tools `capabilities`, `run`, `start_job`, `job_status` and `cancel_job`. Example call (`pathfind`):
 
 ```json
 {"start": "nurse", "target": "data analyst", "suites": ["esco", "onet"]}

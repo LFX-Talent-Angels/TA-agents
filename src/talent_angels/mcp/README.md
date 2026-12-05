@@ -44,7 +44,9 @@ occupation to another, in four steps, and the tree of what comes after a skill. 
 says whether its place is `stated` by a taxonomy (ESCO essential-for, the next SFIA level) or comes
 from the policy; the result prints that meaning. Names resolve as in `map_neighbors` (a clear match
 only; else `ambiguous` with `candidates`), a taxonomy without order data is `no_order_data`, and bad
-input is an `invalid_input:` warning. No model call, same bytes for the same data. See
+input is an `invalid_input:` warning. `predecessors` takes the same fields and walks back: what
+comes before a skill, with `direction: "before"` and edges from the earlier skill to the later
+one. No model call, same bytes for the same data. See
 `docs/decisions/0013-learning-order-policy.md`.
 
 `pathfind` (`start`, `target`, optional `suites`) returns, per taxonomy, the skill gap
@@ -112,7 +114,7 @@ Check it with `/mcp` inside Claude Code.
 
 | File | Holds |
 | ---- | ----- |
-| `server.py` | The four contract tools plus `map_neighbors`, `discover_map`, `roadmap`, `successors` and `pathfind`, their descriptions, suite lifespan |
+| `server.py` | The four contract tools plus `map_neighbors`, `discover_map`, `roadmap`, `successors`, `predecessors` and `pathfind`, their descriptions, suite lifespan |
 | `engine_tools.py` | `capabilities`, `run`, `start_job`, `job_status`, `cancel_job` (the engine front door) |
 | `models.py` | Typed payloads returned to the client |
 | `mapping.py` | Suite `ToolResult` → those payloads; nothing interprets |

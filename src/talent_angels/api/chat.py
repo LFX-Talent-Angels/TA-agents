@@ -115,9 +115,23 @@ _SERVER_FILE_LINE = re.compile(
 )
 
 
+#: Terminal wording that makes no sense in a browser, where the app draws a picker instead of
+#: asking for an id, and files are attached rather than named by path.
+_WEB_WORDING = (
+    (re.compile(r" = (?:esco|onet|sfia|bls|jobtech):[\w-]+:[^\s;,]+"), ""),
+    (re.compile(r"ambiguous, rerun with an id:"), "several matches:"),
+    (re.compile(r", pick an id\b"), ""),
+    (re.compile(r"“tag \./my-folder”"), "attach a file with the paperclip"),
+    (re.compile(r"\bin 1 taxonomies\b"), "in 1 taxonomy"),
+)
+
+
 def web_text(text: str) -> str:
-    """The terminal reply without server paths, which mean nothing in a browser."""
-    return _SERVER_FILE_LINE.sub("", text).rstrip()
+    """The terminal reply as the browser should read it: no server paths, node ids or folders."""
+    text = _SERVER_FILE_LINE.sub("", text)
+    for pattern, replacement in _WEB_WORDING:
+        text = pattern.sub(replacement, text)
+    return text.rstrip()
 
 
 def path_output(results: list[AgentResult]) -> dict[str, Any] | None:

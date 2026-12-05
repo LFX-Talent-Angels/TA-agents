@@ -368,3 +368,19 @@ def test_a_plain_path_question_gets_the_capability_shape() -> None:
     assert "route_scores:" not in out["suites"]["esco"]["warnings"]
     assert path_output([missing]) is None
     assert path_output([AgentResult(capability="locate", suite="esco")]) is None
+
+
+def test_web_text_hides_node_ids_and_terminal_wording() -> None:
+    text = (
+        "5 nodes, 4 edges in 1 taxonomies\n"
+        "- onet: ambiguous, rerun with an id: Web Developers = onet:occupation:15-1254.00; "
+        "Programmers = onet:occupation:15-1251.00\n"
+        "- sfia several matches, pick an id, bls no clear match\n"
+        "Say “map Python 2 levels”, or “tag ./my-folder”."
+    )
+    assert web_text(text) == (
+        "5 nodes, 4 edges in 1 taxonomy\n"
+        "- onet: several matches: Web Developers; Programmers\n"
+        "- sfia several matches, bls no clear match\n"
+        "Say “map Python 2 levels”, or attach a file with the paperclip."
+    )

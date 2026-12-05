@@ -679,6 +679,7 @@ def interpret_question(
                     Message(role="user", content=planner_message(question, profile)),
                 ],
                 stage="intent",
+                effort="none",
             )
         except RuntimeError:
             break

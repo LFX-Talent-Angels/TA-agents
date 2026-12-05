@@ -9,6 +9,7 @@ is the original Gate A path. `LLM_PROVIDER=litellm` is the unified adapter
 
 from talent_angels.llm.factory import get_llm_client
 from talent_angels.llm.protocol import (
+    Effort,
     LLMClient,
     LLMError,
     LLMResult,
@@ -18,6 +19,7 @@ from talent_angels.llm.protocol import (
 )
 
 __all__ = [
+    "Effort",
     "LLMClient",
     "LLMError",
     "LLMResult",

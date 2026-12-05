@@ -135,7 +135,7 @@ def build_answer(
         Message(role="user", content=summary),
     ]
     try:
-        llm_result, stage = measure_complete(llm_client, messages, stage="answer")
+        llm_result, stage = measure_complete(llm_client, messages, stage="answer", effort="none")
     except RuntimeError:
         return summary, None
     return grounded(llm_result.text, summary) or summary, stage

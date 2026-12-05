@@ -13,9 +13,11 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
+
+Effort = Literal["none", "low", "high"]
 
 #: One call. Short, because a turn makes several calls and has its own limit.
 DEFAULT_LLM_TIMEOUT_SECONDS = 20.0
@@ -166,7 +168,11 @@ class LLMClient(Protocol):
     model: str
 
     def complete(
-        self, messages: list[Message], *, tools: list[dict[str, object]] | None = None
+        self,
+        messages: list[Message],
+        *,
+        tools: list[dict[str, object]] | None = None,
+        effort: Effort = "none",
     ) -> LLMResult:
         """Return drafted text plus usage. Zero tokens for the `none` stub."""
         ...

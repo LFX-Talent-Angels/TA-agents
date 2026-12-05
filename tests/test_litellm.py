@@ -123,7 +123,8 @@ def test_litellm_maps_request_text_and_exclusive_usage_buckets() -> None:
         [
             Message(role="system", content="Return only grounded facts."),
             Message(role="user", content="Find software developer."),
-        ]
+        ],
+        effort="low",
     )
 
     assert captured == {
@@ -489,8 +490,8 @@ def test_reasoning_rejection_is_remembered_and_warned_once(
         completion_fn=complete,
     )
     with caplog.at_level("WARNING"):
-        first = client.complete([Message(role="user", content="one")])
-        second = client.complete([Message(role="user", content="two")])
+        first = client.complete([Message(role="user", content="one")], effort="low")
+        second = client.complete([Message(role="user", content="two")], effort="low")
 
     assert first.text == "ok" and second.text == "ok"
     # First turn: rejected with thinking, retried once without. Second turn: direct call, no retry.
@@ -500,3 +501,29 @@ def test_reasoning_rejection_is_remembered_and_warned_once(
     assert "thinking" not in calls[2] and calls[2]["temperature"] == 0
     warnings = [r for r in caplog.records if "rejected reasoning" in r.message]
     assert len(warnings) == 1
+
+
+def test_effort_defaults_to_none_and_reasoning_enabled_is_a_ceiling() -> None:
+    calls: list[dict[str, object]] = []
+
+    def complete(**kwargs: object) -> dict[str, object]:
+        calls.append(dict(kwargs))
+        return {
+            "model": "azure_ai/claude-sonnet-4-6",
+            "choices": [{"finish_reason": "stop", "message": {"content": "ok"}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        }
+
+    # Ceiling enabled, default effort="none": no reasoning sent.
+    enabled = LiteLLMClient(
+        model="azure_ai/claude-sonnet-4-6", reasoning_enabled=True, completion_fn=complete
+    )
+    enabled.complete([Message(role="user", content="hi")])
+    assert "thinking" not in calls[0]
+
+    # Ceiling disabled, effort="low": ceiling wins, no reasoning sent.
+    disabled = LiteLLMClient(
+        model="azure_ai/claude-sonnet-4-6", reasoning_enabled=False, completion_fn=complete
+    )
+    disabled.complete([Message(role="user", content="hi")], effort="low")
+    assert "thinking" not in calls[1]

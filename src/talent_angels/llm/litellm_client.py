@@ -9,9 +9,10 @@ import os
 import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from typing import Any, Literal
+from typing import Any
 
 from talent_angels.llm.protocol import (
+    Effort,
     LLMError,
     LLMResult,
     LLMUsage,
@@ -27,10 +28,9 @@ _THINKING_BUDGETS = {"low": 1024, "high": 4096}
 _log = logging.getLogger(__name__)
 
 CompletionFn = Callable[..., object]
-ReasoningEffort = Literal["none", "low", "high"]
 
 
-def reasoning_kwargs(model: str, effort: ReasoningEffort | str = "low") -> dict[str, object]:
+def reasoning_kwargs(model: str, effort: Effort | str = "none") -> dict[str, object]:
     """Return provider-specific reasoning kwargs proved safe in W1.1, or ``{}``."""
     level = str(effort or "none").strip().lower()
     if level == "none":
@@ -234,7 +234,11 @@ class LiteLLMClient:
         self._completion = completion_fn
 
     def complete(
-        self, messages: list[Message], *, tools: list[dict[str, object]] | None = None
+        self,
+        messages: list[Message],
+        *,
+        tools: list[dict[str, object]] | None = None,
+        effort: Effort = "none",
     ) -> LLMResult:
         kwargs: dict[str, object] = {
             "model": self.model,
@@ -264,10 +268,12 @@ class LiteLLMClient:
         r_kwargs: dict[str, object] = {}
         with self._reasoning_lock:
             rejected = self._reasoning_rejected
-        if self.reasoning_enabled and not tools and not rejected:
+        # LLM_REASONING_ENABLED is a ceiling: false means never reason regardless of effort.
+        effective_effort: Effort = effort if self.reasoning_enabled else "none"
+        if effective_effort != "none" and not tools and not rejected:
             # Reasoning parameters plus tools have broken several OpenRouter
             # providers; keep reasoning for plain completions only.
-            r_kwargs = reasoning_kwargs(self.model, "low")
+            r_kwargs = reasoning_kwargs(self.model, effective_effort)
             kwargs.update(r_kwargs)
 
         try:

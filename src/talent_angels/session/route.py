@@ -539,6 +539,7 @@ def _ask_model(
                     ),
                 ],
                 stage="route",
+                effort="none",
             )
             raw = json_object(result.text)
         else:

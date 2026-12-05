@@ -13,6 +13,7 @@ from typing import Any
 import anthropic
 
 from talent_angels.llm.protocol import (
+    Effort,
     LLMResult,
     LLMUsage,
     Message,
@@ -38,8 +39,13 @@ class AnthropicLLMClient:
         )
 
     def complete(
-        self, messages: list[Message], *, tools: list[dict[str, object]] | None = None
+        self,
+        messages: list[Message],
+        *,
+        tools: list[dict[str, object]] | None = None,
+        effort: Effort = "none",
     ) -> LLMResult:
+        del tools, effort
         system_text = "\n".join(m.content for m in messages if m.role == "system")
         turns: list[dict[str, Any]] = [
             {"role": m.role, "content": m.content} for m in messages if m.role != "system"

@@ -111,14 +111,14 @@ _COMMAND_LINE = re.compile(
 
 #: A line naming a file the server wrote (`json: /path`): the web gets names in `files` instead.
 _SERVER_FILE_LINE = re.compile(
-    r"^\s*(?:[-*]\s+)?[a-z]+: /\S.*\.(?:json|html|xlsx|csv|md)\s*$\n?", re.M
+    r"^\s*(?:[-*]\s+)?(?:json|html|xlsx|csv|md): /.*\.(?:json|html|xlsx|csv|md)\s*$\n?", re.M
 )
 
 
 #: Terminal wording that makes no sense in a browser, where the app draws a picker instead of
 #: asking for an id, and files are attached rather than named by path.
 _WEB_WORDING = (
-    (re.compile(r" = (?:esco|onet|sfia|bls|jobtech):[\w-]+:[^\s;,]+"), ""),
+    (re.compile(r" = (?:esco|onet|sfia|bls|jobtech):[\w-]+:[^\s;,]*[\w-]"), ""),
     (re.compile(r"ambiguous, rerun with an id:"), "several matches:"),
     (re.compile(r", pick an id\b"), ""),
     (re.compile(r"“tag \./my-folder”"), "attach a file with the paperclip"),

@@ -384,3 +384,9 @@ def test_web_text_hides_node_ids_and_terminal_wording() -> None:
         "- sfia several matches, bls no clear match\n"
         "Say “map Python 2 levels”, or attach a file with the paperclip."
     )
+
+
+def test_web_text_keeps_lines_that_only_mention_a_file() -> None:
+    text = "warning: /esco/x skipped, see README.md\n- error: /tmp/upload.csv"
+    assert web_text(text) == text
+    assert web_text("(Chef = esco:occupation:1.2).") == "(Chef)."

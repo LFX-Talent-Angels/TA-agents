@@ -394,3 +394,12 @@ def test_web_text_keeps_lines_that_only_mention_a_file() -> None:
     text = "warning: /esco/x skipped, see README.md\n- error: /tmp/upload.csv"
     assert web_text(text) == text
     assert web_text("(Chef = esco:occupation:1.2).") == "(Chef)."
+
+
+def test_web_names_both_sources_of_an_order() -> None:
+    from talent_angels.api.chat import web_text
+
+    assert web_text('What comes after "SQL" (learn-order-v1):\nesco: ok') == (
+        'What comes after "SQL", stated links plus the Talent Angels rule (learn-order-v1):\n'
+        "esco: ok"
+    )

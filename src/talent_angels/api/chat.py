@@ -127,6 +127,11 @@ _WEB_WORDING = (
     (re.compile(r", pick an id\b"), ""),
     (re.compile(r"“tag \./my-folder”"), "attach a file with the paperclip"),
     (re.compile(r"\bin 1 taxonomies\b"), "in 1 taxonomy"),
+    # The order's two sources, in the app's words.
+    (
+        re.compile(r" \(learn-order-v1\):"),
+        ", stated links plus the Talent Angels rule (learn-order-v1):",
+    ),
 )
 
 

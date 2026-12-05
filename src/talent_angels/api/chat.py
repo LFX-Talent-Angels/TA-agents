@@ -39,6 +39,7 @@ from talent_angels.session.route import route as route_plain
 from talent_angels.session.router import route_line
 from talent_angels.session.slash import capture_outputs
 from talent_angels.session.store import load_session, new_session, save_session, session_exists
+from talent_angels.session.understand import understand_enabled
 
 LOOPBACK = {"127.0.0.1", "::1"}
 
@@ -96,6 +97,9 @@ class ChatResponse(BaseModel):
     usage: UsageInfo | None = None
     #: "login": ask for the key in the settings dialog. "model_pick": open the model picker.
     request: Literal["login", "model_pick"] | None = None
+    level: Literal[0, 1, 2, 3] | None = None
+    understand_by: Literal["rule", "model"] | None = None
+    clarify_options: list[str] = []
 
 
 class CommandInfo(BaseModel):
@@ -168,6 +172,8 @@ def _make_runner(app: FastAPI, outcomes: list[tuple[TurnOutcome, str]], thread_i
         force_capability: Any = None,
         area: Any = None,
         suite: Any = None,
+        preset_draft: Any = None,
+        plan_effort: str = "none",
     ) -> TurnOutcome:
         outcome = run_turn(
             registry=app.state.registry,
@@ -183,6 +189,8 @@ def _make_runner(app: FastAPI, outcomes: list[tuple[TurnOutcome, str]], thread_i
             area=area,
             suite_override=suite,
             thread_id=thread_id,
+            preset_draft=preset_draft,
+            plan_effort=plan_effort,
         )
         outcomes.append((outcome, question))
         return outcome
@@ -259,7 +267,13 @@ def add_chat_routes(app: FastAPI) -> None:
             return done(ChatResponse(session_id=state.session_id, text=refused, kind="command"))
         if _command_name(payload.text) == "help":
             return done(
-                ChatResponse(session_id=state.session_id, text=WEB_HELP_TEXT, kind="command")
+                ChatResponse(
+                    session_id=state.session_id,
+                    text=WEB_HELP_TEXT,
+                    kind="command",
+                    level=0 if understand_enabled() else None,
+                    understand_by="rule" if understand_enabled() else None,
+                )
             )
 
         turn_state = state.model_copy(deep=True)
@@ -338,6 +352,9 @@ def add_chat_routes(app: FastAPI) -> None:
                 else "model_pick"
                 if reply.request_model_pick
                 else None,
+                level=reply.level,
+                understand_by=reply.understand_by,
+                clarify_options=list(reply.clarify_options),
             )
         )
 

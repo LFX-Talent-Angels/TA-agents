@@ -51,7 +51,7 @@ from talent_angels.assistant.state import AssistantState
 from talent_angels.assistant.suite_select import named_suites, named_unattached, select_suites
 from talent_angels.assistant.transitions import is_transition_question, transitions_for
 from talent_angels.contracts import AgentResult, NodeRef
-from talent_angels.llm import LLMClient
+from talent_angels.llm import Effort, LLMClient
 from talent_angels.memory.cache import CachedSuite
 from talent_angels.memory.profile import profile_line
 from talent_angels.runlog import StageUsage, ToolCall
@@ -82,6 +82,8 @@ class TurnState(TypedDict, total=False):
     input_warnings: list[str]
     #: "Which area?" answered: re-run one search inside one occupation group.
     area: AreaRequest | None
+    preset_draft: PlanDraft | None
+    plan_effort: Effort
     # --- working state (reset every turn) ---
     selected: list[str]
     plan: ExecutionPlan | None
@@ -117,6 +119,7 @@ _DEFAULTS: dict[str, Any] = {
     "stopped": False,
     "question": "",
     "run_id": "",
+    "plan_effort": "none",
 }
 
 
@@ -283,6 +286,8 @@ def _plan(state: TurnState, rt: TurnRuntime) -> dict[str, Any]:
         llm_client=rt.intent_llm_client or rt.llm_client,
         forced_capability=forced,
         profile=profile_line() if forced is None else None,
+        preset_draft=state.get("preset_draft"),
+        effort=state.get("plan_effort") or "none",
     )
     stages = [interpreted.stage] if interpreted.stage is not None else []
     update: dict[str, Any] = {

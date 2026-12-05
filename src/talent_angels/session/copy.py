@@ -15,6 +15,12 @@ HELP_INTRO = (
     "agree which title you mean. I won't guess a match."
 )
 
+ABOUT_TA = (
+    "Talent Angels is one assistant over five job and skill taxonomies "
+    "(ESCO, O*NET, SFIA, BLS, and Sweden JobTech). Every occupation, skill, pay figure, and route "
+    "comes directly from the taxonomy graphs with its source cited—nothing is guessed."
+)
+
 COMMANDS_BLOCK = (
     "**Commands**\n"
     "- `/help` — this list\n"

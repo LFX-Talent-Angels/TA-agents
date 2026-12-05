@@ -1,0 +1,202 @@
+"""Tests for W2.1 unified ``understand()`` front door with levels 0-3."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from talent_angels.evals.chat import DEFAULT_GOLDEN_PATH, load_golden_cases
+from talent_angels.llm.protocol import LLMResult, Message
+from talent_angels.llm.stub_client import StubLLMClient
+from talent_angels.runlog.writer import runlog_path
+from talent_angels.session import kernel
+from talent_angels.session.models import SessionState
+from talent_angels.session.store import new_session
+from talent_angels.session.understand import understand, understand_enabled
+from tests.fakes.order_suite import registry as order_registry
+from tests.test_roadmap import A, B
+from tests.test_roadmap import _esco as roadmap_esco
+
+AVAILABLE = ("esco", "onet", "sfia", "bls", "jobtech")
+
+
+class _ScriptedUnderstandLLM:
+    provider = "litellm"
+    model = "fake-intent-model"
+
+    def __init__(self, replies: list[str]) -> None:
+        self.replies = list(replies)
+        self.calls: list[dict[str, object]] = []
+
+    def complete(
+        self,
+        messages: list[Message],
+        *,
+        tools: object = None,
+        effort: str = "none",
+    ) -> LLMResult:
+        del tools
+        self.calls.append({"messages": messages, "effort": effort})
+        return LLMResult(text=self.replies.pop(0), provider=self.provider, model=self.model)
+
+
+def test_understand_flag_defaults_off_in_w2_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TA_UNDERSTAND", raising=False)
+    assert understand_enabled() is False
+    monkeypatch.setenv("TA_UNDERSTAND", "1")
+    assert understand_enabled() is True
+
+
+def test_rule_covered_golden_lines_match_expected_level_and_capability_in_stub_mode() -> None:
+    cases = {c.id: c for c in load_golden_cases(DEFAULT_GOLDEN_PATH)}
+    rule_ids = (
+        "smalltalk_hi",
+        "smalltalk_hello",
+        "smalltalk_thanks",
+        "about_ta_what",
+        "about_ta_who",
+        "about_ta_how",
+        "help_how",
+        "help_what",
+        "help_slash",
+        "refuse_syllabus",
+        "refuse_invent",
+        "refuse_advice",
+        "refuse_catalogue",
+        "locate_id",
+        "bls_pay",
+        "bls_outlook",
+        "successors_marketing",
+        "predecessors_ml",
+        "predecessors_oop",
+        "roadmap_analyst_scientist",
+        "map_python_2_6",
+        "map_route_nurse_midwife",
+        "discover_three",
+        "discover_seven",
+        "clarify_map",
+        "clarify_after",
+        "clarify_before",
+        "clarify_roadmap",
+        "clarify_vague",
+        "clarify_skills",
+    )
+    state = SessionState(session_id="eval")
+    stub = StubLLMClient()
+    for cid in rule_ids:
+        case = cases[cid]
+        dec = understand(case.text, None, state, stub, AVAILABLE)
+        assert dec.by == "rule", f"{cid}: expected rule, got {dec}"
+        assert dec.level == case.expect_level, f"{cid}: level {dec.level} != {case.expect_level}"
+        got_cap = dec.capability or dec.intent
+        assert got_cap == case.expect_capability, f"{cid}: {got_cap} != {case.expect_capability}"
+
+
+def test_understand_model_json_validation_and_unknown_capability_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path))
+    state = SessionState(session_id="s1")
+
+    good_llm = _ScriptedUnderstandLLM(
+        [
+            json.dumps(
+                {
+                    "level": 2,
+                    "intent": "connect_items",
+                    "capability": "discover",
+                    "args": {"items": [{"item": "SQL"}, {"item": "Python"}]},
+                    "language": "en",
+                }
+            )
+        ]
+    )
+    dec = understand("what connects SQL and Python?", None, state, good_llm, AVAILABLE)  # type: ignore[arg-type]
+    assert dec.by == "model"
+    assert dec.level == 2
+    assert dec.capability == "discover"
+    assert dec.args["items"] == [{"item": "SQL"}, {"item": "Python"}]
+    assert good_llm.calls[0]["effort"] == "none"
+
+    bad_llm = _ScriptedUnderstandLLM(
+        [
+            json.dumps(
+                {
+                    "level": 1,
+                    "intent": "invented",
+                    "capability": "search",
+                    "args": {},
+                }
+            )
+        ]
+    )
+    bad_dec = understand("something ambiguous", None, state, bad_llm, AVAILABLE)  # type: ignore[arg-type]
+    assert bad_dec.by == "model"
+    assert bad_dec.level == 0
+    assert bad_dec.intent == "clarify"
+    assert bad_dec.clarify
+
+
+def test_level_3_large_discover_asks_confirmation_and_logs_decision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path))
+    monkeypatch.setenv("TA_UNDERSTAND", "1")
+    reg = order_registry(esco=roadmap_esco())
+    state = new_session()
+    items = ", ".join(f"skill{i}" for i in range(1, 22))
+    reply = kernel.handle_line(
+        state,
+        f"connect these: {items}",
+        runner=lambda *_a, **_k: pytest.fail("should not call chat runner"),  # type: ignore[arg-type]
+        llm_client=StubLLMClient(),
+        registry=reg,
+    )
+    assert reply.level == 3
+    assert reply.understand_by == "rule"
+    assert reply.pending == "confirm"
+    assert state.pending_call is not None
+
+    records = [
+        json.loads(line)
+        for line in runlog_path().read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert records[-1]["decision"] == {
+        "by": "rule",
+        "level": 3,
+        "intent": "discover",
+        "capability": "discover",
+    }
+
+    # Confirming runs the pending call.
+    reply_yes = kernel.handle_line(
+        state,
+        "yes",
+        runner=lambda *_a, **_k: pytest.fail("should not call chat runner"),  # type: ignore[arg-type]
+        llm_client=StubLLMClient(),
+        registry=reg,
+    )
+    assert state.pending_call is None
+    assert "discover" in reply_yes.text.lower()
+
+
+def test_kernel_understand_runs_routed_roadmap_when_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path))
+    monkeypatch.setenv("TA_UNDERSTAND", "1")
+    reg = order_registry(esco=roadmap_esco())
+    state = new_session()
+    reply = kernel.handle_line(
+        state,
+        f"Roadmap from {A.id} to {B.id}",
+        runner=lambda *_a, **_k: pytest.fail("should not call chat runner"),  # type: ignore[arg-type]
+        llm_client=StubLLMClient(),
+        registry=reg,
+    )
+    assert reply.level == 1
+    assert reply.understand_by == "rule"
+    assert reply.text.startswith("Running **roadmap**")

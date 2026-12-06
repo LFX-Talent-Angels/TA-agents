@@ -56,6 +56,8 @@ from talent_angels.session.copy import (
     COMMANDS_BLOCK,
     CONNECT_MORE_HINT,
     GREETING,
+    GREETING_ES,
+    GREETING_SV,
     HELP_INTRO,
     HELP_TEXT,
     ROUTE_CLARIFY,
@@ -68,6 +70,8 @@ from talent_angels.session.copy import (
     TAG_CONFIRM,
     TAG_NO_MODEL,
     THANKS_REPLY,
+    THANKS_REPLY_ES,
+    THANKS_REPLY_SV,
     UNKNOWN_COMMAND,
     what_can_do_text,
 )
@@ -463,8 +467,20 @@ def _decide_with_understand(
         if not web and uses_chat_phrasing(llm_client) and not decision.args.get("bye"):
             reply = _handle_line(state, text, runner=runner, llm_client=llm_client)
             return replace(reply, level=0, understand_by=decision.by)
-        thanked = bool(decision.args.get("thanks")) or text.strip().casefold().startswith("thank")
-        msg = BYE_REPLY if decision.args.get("bye") else (THANKS_REPLY if thanked else GREETING)
+        head = text.strip().casefold()
+        thanked = bool(decision.args.get("thanks")) or head.startswith(("thank", "gracias", "tack"))
+        spanish, swedish = (
+            head.startswith(("hola", "gracias", "buen")),
+            head.startswith(("hej", "tack")),
+        )
+        if decision.args.get("bye"):
+            msg = BYE_REPLY
+        elif spanish:
+            msg = THANKS_REPLY_ES if thanked else GREETING_ES
+        elif swedish:
+            msg = THANKS_REPLY_SV if thanked else GREETING_SV
+        else:
+            msg = THANKS_REPLY if thanked else GREETING
         return replace(_finish(state, text, msg), level=0, understand_by=decision.by)
     if decision.intent == "refuse":
         reason = decision.args.get("reason")

@@ -225,6 +225,11 @@ def test_level_0_fixed_texts_and_from_talent_angels_label(
         for msg, expected_snippet in (
             ("hi", "Try a job title"),
             ("thanks!", "welcome"),
+            ("hey there", "Try a job title"),
+            ("Good morning team", "Try a job title"),
+            ("hola", "Prueba con un título"),
+            ("gracias", "De nada"),
+            ("hej", "Testa en yrkestitel"),
             ("bye", "Goodbye"),
             ("what is Talent Angels?", "five job and skill taxonomies"),
             ("how can you help?", "/map"),

@@ -704,7 +704,7 @@ def understand(
         return Decision(
             level=0,
             intent="smalltalk",
-            args={"thanks": stripped.casefold().startswith("thank")},
+            args={"thanks": stripped.casefold().startswith(("thank", "gracias", "tack"))},
             by="rule",
         )
     if rl.kind == "help_plain":

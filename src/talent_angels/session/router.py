@@ -20,8 +20,10 @@ LineKind = Literal[
 ]
 
 _GREET_RE = re.compile(
-    r"^\s*(hi|hello|hey|thanks|thank you|"
-    r"good\s+(morning|afternoon|evening))\s*[!.?]?\s*$"
+    r"^\s*(?:hi|hello|hey|howdy|hola|hej|thanks|thank you|gracias|tack|"
+    r"(?:hi|hello|hey)\s+there|"
+    r"good\s+(?:morning|afternoon|evening)(?:\s+(?:all|everyone|team|there))?|"
+    r"buen[oa]s\s+(?:d[ií]as|tardes|noches))\s*[!.?]?\s*$"
     # "thanks, that was helpful", "thank you so much!": thanks plus polite filler
     # only. "thanks! my goal is nurse" or "thanks, 3" carry a request.
     r"|^\s*(?:thanks|thank\s+you)(?:\s+(?:so|very)\s+much|\s+a\s+lot|\s+again)?"

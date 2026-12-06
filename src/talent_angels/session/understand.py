@@ -617,6 +617,18 @@ def _rule_new_intents(text: str, available: Sequence[str]) -> Decision | None:
     return None
 
 
+#: Requests that carry their own subject, so an open picker is not what they answer.
+_SELF_CONTAINED = frozenset(
+    {"successors", "predecessors", "roadmap", "map", "discover", "tag", "pathfind", "compare"}
+)
+
+
+def _explicit_request(text: str, available: Sequence[str]) -> bool:
+    """True for "what comes after X", "map X", "path from A to B"...: not a reply to a picker."""
+    kw = _keyword(text, available)
+    return isinstance(kw, Routed) and kw.call.capability in _SELF_CONTAINED
+
+
 def _bare_title_rule(text: str, available: Sequence[str]) -> Decision | None:
     """Short bare occupation/skill title (e.g. ``chef``, ``nurse``) -> rule locate."""
     if any(ch in text for ch in ("?", ",", ";", "/", "—", ":")):
@@ -953,6 +965,7 @@ def understand(
         (state.pending or state.areas)
         and not is_statement(stripped)
         and pair_followup(stripped, state.recent) is None
+        and not _explicit_request(stripped, available)
     ):
         return Decision(level=1, intent="followup", args={"followup": True}, by="rule")
     if state.bindings and is_describe_followup(stripped, state.bindings):

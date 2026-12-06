@@ -237,3 +237,22 @@ def test_two_people_with_one_name_get_two_profiles(local: TestClient) -> None:
         "sam-2",
         "user",
     ]
+
+
+def test_empty_conversations_are_hidden_and_a_file_conversation_can_be_named(
+    local: TestClient,
+) -> None:
+    pid = _make(local, "Ana")
+    h = _as(pid)
+    sid = local.post("/v1/sessions", headers=h).json()["session_id"]
+    url = f"/v1/sessions/{sid}/title"
+    assert local.get("/v1/sessions", headers=h).json() == []  # nothing said yet
+    assert local.put(url, json={"title": "Tag: a.xlsx"}, headers=h).status_code == 200
+    listed = local.get("/v1/sessions", headers=h).json()
+    assert [(s["id"], s["title"]) for s in listed] == [(sid, "Tag: a.xlsx")]
+    # Another profile cannot name it, and a bad id is a 404, not a path.
+    other = _as(_make(local, "Bo"))
+    assert local.put(url, json={"title": "x"}, headers=other).status_code == 404
+    bad = "/v1/sessions/..%2f..%2fx/title"
+    assert local.put(bad, json={"title": "x"}, headers=h).status_code == 404
+    assert local.put(url, json={"title": ""}, headers=h).status_code == 422

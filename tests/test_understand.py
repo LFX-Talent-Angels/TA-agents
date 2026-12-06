@@ -463,3 +463,31 @@ def test_the_web_shows_the_models_reply_for_a_refusal(
         body = http.post("/v1/chat", json={"text": "build me a 12 week syllabus"}).json()
     assert body["text"].startswith("I don't write syllabi")
     assert body["level"] == 0 and body["understand_by"] == "model"
+
+
+def test_an_open_picker_does_not_swallow_a_new_explicit_question(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from talent_angels.contracts import NodeRef
+    from talent_angels.session.models import PendingChoice
+    from talent_angels.session.understand import understand
+
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path / "home"))
+    node = NodeRef(
+        id="esco:occupation:chef",
+        suite="esco",
+        source="esco",
+        source_id="chef",
+        kind="Occupation",
+        pref_label="chef",
+    )
+    state = SessionState(session_id="t", pending=[PendingChoice(number=1, node=node)])
+    available = ["esco", "onet"]
+    for text in ("what comes after marketing principles", "map Python"):
+        d = understand(text, None, state, None, available)
+        assert d.intent != "followup", text
+    d = understand("what comes after marketing principles", None, state, None, available)
+    assert d.capability == "successors"
+    # A reply to the picker is still a reply to the picker.
+    for text in ("1", "chef"):
+        assert understand(text, None, state, None, available).intent in ("pick", "followup"), text

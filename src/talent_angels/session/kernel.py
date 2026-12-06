@@ -452,6 +452,17 @@ def _decide_with_understand(
             level=0,
             understand_by=decision.by,
         )
+    # The model's own wording for a greeting, an "about", a help or a refusal. The terminal keeps
+    # its chat reply for smalltalk and help; the canned texts below answer only when the model
+    # gave none (it failed, or its wording named an id).
+    if decision.reply and (
+        web or decision.intent in ("about_ta", "refuse") or not uses_chat_phrasing(llm_client)
+    ):
+        return replace(
+            _finish(state, text, decision.reply),
+            level=0,
+            understand_by=decision.by,
+        )
     if decision.intent == "help":
         if not web and uses_chat_phrasing(llm_client):
             reply = _handle_line(state, text, runner=runner, llm_client=llm_client)

@@ -10,7 +10,7 @@ import re
 from collections.abc import Sequence
 
 from talent_angels.assistant.answer import NO_SUBJECT
-from talent_angels.assistant.llm_call import measure_complete
+from talent_angels.assistant.llm_call import mark_phrasing_rejected, measure_complete
 from talent_angels.assistant.merge import suite_heading
 from talent_angels.assistant.prose import prose_only
 from talent_angels.contracts import AgentResult
@@ -293,13 +293,13 @@ def synthesize(
     except RuntimeError:
         return fallback
     text = prose_only(llm_result.text or "")
-    if not text or _phrasing_is_unsafe(text):
-        return fallback
-    text = sanitize_slash_commands(text)
+    if text and not _phrasing_is_unsafe(text):
+        text = sanitize_slash_commands(text)
+        text = grounded(text, fallback) if text else ""
+    else:
+        text = ""
     if not text:
-        return fallback
-    text = grounded(text, fallback)
-    if not text:
+        mark_phrasing_rejected()
         return fallback
     sources = sources_line(results, extra_warnings=extra_warnings)
     if "Sources used:" not in text:

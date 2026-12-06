@@ -32,6 +32,7 @@ from talent_angels.memory.paths import current_user
 from talent_angels.query_details import write_query_details
 from talent_angels.session.commands import UnknownCommand, parse_command
 from talent_angels.session.copy import COMMANDS_BLOCK, HELP_TEXT, STOPPED, WEB_HELP_TEXT
+from talent_angels.session.i18n import _EN, _ES, _SV
 from talent_angels.session.kernel import handle_line
 from talent_angels.session.pathfind_view import pathfind_data
 from talent_angels.session.route import Routed
@@ -100,6 +101,8 @@ class ChatResponse(BaseModel):
     level: Literal[0, 1, 2, 3] | None = None
     understand_by: Literal["rule", "model"] | None = None
     clarify_options: list[str] = []
+    #: True only when a model wrote this reply's wording: it ran, and its text was kept.
+    model_written: bool = False
 
 
 class CommandInfo(BaseModel):
@@ -119,9 +122,27 @@ _SERVER_FILE_LINE = re.compile(
 )
 
 
+def _hint_line(key: str) -> re.Pattern[str]:
+    """A whole line made of one of the picker hints, in every language it is written in."""
+    forms = "|".join(
+        re.sub(r"\\\{\w+\\\}", ".+?", re.escape(d[key])) for d in (_EN, _ES, _SV) if key in d
+    )
+    return re.compile(rf"^\s*(?:{forms})\s*$\n?", re.M)
+
+
+#: The app shows buttons for a picker, so "reply with 4-13" would only confuse.
+_PICKER_HINTS = tuple(_hint_line(k) for k in ("picker_one", "picker_range", "pick_per_suite"))
+
+_SUITE_NAMES = {"esco": "ESCO", "onet": "O*NET", "sfia": "SFIA", "bls": "BLS", "jobtech": "JobTech"}
+
 #: Terminal wording that makes no sense in a browser, where the app draws a picker instead of
 #: asking for an id, and files are attached rather than named by path.
 _WEB_WORDING = (
+    # A taxonomy named on its own ("esco ok", "- onet: several matches"), never an id or a URL.
+    (
+        re.compile(r"(?<![\w:/.-])(esco|onet|sfia|bls|jobtech)(?!\w|:\w|[/.-]\w)"),
+        lambda m: _SUITE_NAMES[m[1]],
+    ),
     (re.compile(r" = (?:esco|onet|sfia|bls|jobtech):[\w-]+:[^\s;,]*[\w-]"), ""),
     (re.compile(r"ambiguous, rerun with an id:"), "several matches:"),
     (re.compile(r", pick an id\b"), ""),
@@ -140,6 +161,8 @@ def web_text(text: str) -> str:
     if text == HELP_TEXT:
         return WEB_HELP_TEXT
     text = _SERVER_FILE_LINE.sub("", text)
+    for hint in _PICKER_HINTS:
+        text = hint.sub("", text)
     for pattern, replacement in _WEB_WORDING:
         text = pattern.sub(replacement, text)
     return text.rstrip()
@@ -337,6 +360,7 @@ def add_chat_routes(app: FastAPI) -> None:
             ChatResponse(
                 session_id=turn_state.session_id,
                 text=web_text(reply.text),
+                model_written=bool(phrasing) and not stages.phrasing_rejected,
                 kind=kind,
                 capability=shown.name if shown else (last.capability if last else None),
                 output=shown.data if shown else path_output(results),

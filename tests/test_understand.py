@@ -491,3 +491,10 @@ def test_an_open_picker_does_not_swallow_a_new_explicit_question(
     # A reply to the picker is still a reply to the picker.
     for text in ("1", "chef"):
         assert understand(text, None, state, None, available).intent in ("pick", "followup"), text
+
+
+def test_prompt_sends_a_current_job_and_a_wanted_job_to_a_path() -> None:
+    from talent_angels.session.understand import UNDERSTAND_SYSTEM
+
+    assert "is asking for a path" in UNDERSTAND_SYSTEM
+    assert "It is not have_want" in UNDERSTAND_SYSTEM

@@ -212,8 +212,13 @@ Allowed intents & capabilities:
 - Level 2 (multi-step planning):
   - intent="connect_items", capability="discover": 2+ named items ("what connects SQL and Python?")
     -> args {"items": [{"item": "SQL"}, {"item": "Python"}]}
-  - intent="have_want", capability="roadmap": "I know/have X and want Y"
+  - intent="have_want", capability="roadmap": "I know/have X and want Y" where X is a SKILL
     -> args {"have": "<X>", "want": "<Y>"}
+  - A person who names the job they do now AND the job they want ("I am a nurse and want to
+    become a midwife", "I work as X, I want to be Y", "from X to Y", "how do I become Y from X")
+    is asking for a path. Answer it with the same level, capability and args as the plain
+    "path from <current job> to <wanted job>" question, and no intent. It is not have_want.
+    Only a skill they know is have_want.
   - non-English occupation/skill questions -> translate subject to English (unless JobTech is
     named) and set "language".
 - Level 3 (big job requiring confirmation):

@@ -16,6 +16,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from talent_angels.api.chat import add_chat_routes
+from talent_angels.api.llm_settings import add_settings_routes
 from talent_angels.api.schemas import (
     SESSION_ID_PATTERN,
     DiscoverRequest,
@@ -90,12 +92,14 @@ def _cors_origins() -> list[str]:
 def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
     app = FastAPI(title="LFX Talent Angels — TA-agents", version="0.1.0", lifespan=lifespan)
     app.state.registry = registry or default_suite_registry()
+    # What the shell exported before any `.env` is read: it wins over the files (and says so).
+    app.state.shell_env = set(os.environ)
     origins = _cors_origins()
     if origins:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=origins,
-            allow_methods=["GET", "POST", "DELETE"],
+            allow_methods=["GET", "POST", "PUT", "DELETE"],
             allow_headers=["*"],
         )
 
@@ -111,12 +115,13 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
                 reachable = False
             suites.append(SuiteHealth(name=name, reachable=reachable))
         client = getattr(app.state, "llm_client", None)
+        provider = str(getattr(client, "provider", "none"))
         return HealthResponse(
             status="ok" if suites and all(s.reachable for s in suites) else "degraded",
             neo4j_reachable=any(s.reachable for s in suites),
             suites=suites,
-            llm_provider=str(getattr(client, "provider", "none")),
-            llm_model=str(getattr(client, "model", "")),
+            llm_provider=provider,
+            llm_model="" if provider == "none" else str(getattr(client, "model", "")),
             llm_error=getattr(app.state, "llm_error", None),
         )
 
@@ -217,6 +222,8 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
             history_deleted=forget_thread(session_id),
         )
 
+    add_chat_routes(app)
+    add_settings_routes(app)
     return app
 
 

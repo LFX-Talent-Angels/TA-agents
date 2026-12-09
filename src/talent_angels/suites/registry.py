@@ -75,7 +75,24 @@ class SuiteRegistry:
         except KeyError as exc:
             available = ", ".join(self.available)
             raise UnknownSuiteError(f"unknown suite {selected!r}; available: {available}") from exc
-        return factory()
+        return _with_id_lookup(factory, selected)()
+
+
+def _with_id_lookup(factory: SuiteFactory, name: str) -> SuiteFactory:
+    """Every suite opened through the registry also resolves a node ID (see `suites.by_id`)."""
+
+    @contextmanager
+    def _open() -> Iterator[SuiteRuntime]:
+        from talent_angels.suites.by_id import IdLookupSuite
+
+        with factory() as runtime:
+            yield SuiteRuntime(
+                name=runtime.name,
+                suite=IdLookupSuite(runtime.suite, name),
+                health_check=runtime.health_check,
+            )
+
+    return _open
 
 
 @contextmanager

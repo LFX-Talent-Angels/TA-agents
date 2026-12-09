@@ -101,7 +101,8 @@ def test_structured_answer_keeps_unique_match_summary() -> None:
 
     answer, usage = build_answer(result, llm_client=StubLLMClient(), mode="structured")
 
-    assert answer == "candidate 1 (Occupation, id=esco:occupation:1) — confidence 95%"
+    assert answer == "candidate 1 (Occupation) — confidence 95%"
+    assert "esco:occupation:1" not in answer  # the ID stays in the typed result
     assert usage is None
 
 

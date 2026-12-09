@@ -13,7 +13,9 @@ import json
 import logging
 import re
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -43,6 +45,38 @@ SLASH_COMMANDS = tuple(c.aliases["slash"] for c in CAPABILITIES.values() if "sla
 TOP = 5  # items named in a chat summary; the rest is in the files
 
 _log = logging.getLogger(__name__)
+
+#: A caller that wants the structured result next to the text (the web chat) opens
+#: ``capture_outputs()``; the terminal never does, so its behaviour is unchanged.
+_captured: ContextVar[list[CapturedOutput] | None] = ContextVar("slash_captured", default=None)
+
+
+class CapturedOutput:
+    """One capability result a slash command or a routed line produced."""
+
+    __slots__ = ("data", "files", "name")
+
+    def __init__(self, name: str, data: dict[str, Any], files: list[str]) -> None:
+        self.name = name
+        self.data = data
+        self.files = files
+
+
+@contextmanager
+def capture_outputs() -> Iterator[list[CapturedOutput]]:
+    """Collect the engine dict and the output file names of every capability run inside."""
+    sink: list[CapturedOutput] = []
+    token = _captured.set(sink)
+    try:
+        yield sink
+    finally:
+        _captured.reset(token)
+
+
+def _note(name: str, data: dict[str, Any], *paths: Path | str) -> None:
+    sink = _captured.get()
+    if sink is not None:
+        sink.append(CapturedOutput(name, data, [Path(str(p)).name for p in paths]))
 
 
 class _Bad(Exception):
@@ -151,6 +185,7 @@ def _shown(labels: list[str]) -> str:
 
 def _show_map(data: dict[str, Any], folder: Path) -> list[str]:
     path, html = _save(folder, "map", data, map_page(data))
+    _note("map", data, path, html)
     s = data["summary"]
     lines = [
         f'Map for "{data["query"]}": {s["nodes"]} nodes, {s["edges"]} edges in '
@@ -186,6 +221,7 @@ def _map(argument: str | None, registry: SuiteRegistry) -> list[str]:
 def _show_discover(data: dict[str, Any], folder: Path) -> list[str]:
     check_cancelled()  # Esc during the last step still writes nothing
     paths = write_outputs(data, folder)
+    _note("discover", data, *paths.values())
     down = [f"{n}: {st['status']}" for n, st in data["suites"].items() if st["status"] != "ok"]
     return [*discover_summary(data).split("\n"), *down, *(f"{k}: {v}" for k, v in paths.items())]
 
@@ -213,6 +249,7 @@ def _discover(argument: str | None, registry: SuiteRegistry) -> list[str]:
 
 def _show_roadmap(data: dict[str, Any], folder: Path, start: str, target: str) -> list[str]:
     path, html = _save(folder, "roadmap", data, roadmap_page(data))
+    _note("roadmap", data, path, html)
     lines = [
         f'Learning order from "{start}" to "{target}" ({data["policy"]}): '
         + ", ".join(f"{n} {plain(s['status'], n)}" for n, s in data["suites"].items())
@@ -240,6 +277,7 @@ def _roadmap(argument: str | None, registry: SuiteRegistry) -> list[str]:
 
 def _show_successors(data: dict[str, Any], folder: Path, start: str) -> list[str]:
     path, html = _save(folder, "successors", data, successors_page(data))
+    _note("successors", data, path, html)
     lines = [f'What comes after "{start}" ({data["policy"]}):']
     for name, part in data["suites"].items():
         if part.get("status") == "ambiguous" and part.get("candidates"):
@@ -275,7 +313,9 @@ def _tag(argument: str | None, registry: SuiteRegistry) -> list[str]:
     if code:
         lines = [ln for ln in err if ln.strip()]
         raise _Bad((lines[-1] if lines else f"tag exited with {code}").strip())
-    return [ln for ln in out if ln.strip()]
+    summary = [ln for ln in out if ln.strip()]
+    _note("tag", {"lines": summary})
+    return summary
 
 
 _RUNNERS: dict[str, Callable[[str | None, SuiteRegistry], list[str]]] = {

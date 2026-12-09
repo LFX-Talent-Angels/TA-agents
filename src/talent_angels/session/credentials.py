@@ -73,6 +73,23 @@ PROVIDERS: dict[str, Provider] = {
 }
 
 
+#: Presets the web settings offer on top of the terminal's menu. Kept apart from ``PROVIDERS`` so
+#: the terminal's `/connect` menu (built from ``PROVIDERS``) does not change.
+EXTRA_PROVIDERS: dict[str, Provider] = {
+    "azure_ai": Provider(
+        "Azure AI Foundry",
+        "azure_ai/",
+        "AZURE_AI_API_KEY",
+        "azure_ai/<your deployment>",
+        (("AZURE_AI_API_BASE", ""),),
+    ),
+}
+
+
+def all_providers() -> dict[str, Provider]:
+    return {**PROVIDERS, **EXTRA_PROVIDERS}
+
+
 class CredentialError(RuntimeError):
     """The credentials were not accepted or could not be stored, with category reason only."""
 
@@ -120,12 +137,12 @@ def settings_for(
     """Build the env dict to save in `llm.env`. `provider='none'` disables the model."""
     if provider == "none":
         return {"LLM_PROVIDER": "none"}
-    if provider not in PROVIDERS:
+    if provider not in all_providers():
         raise CredentialError(f"unknown provider {provider!r}")
 
-    spec = PROVIDERS[provider]
+    spec = all_providers()[provider]
     chosen = model.strip() or spec.default_model
-    if not chosen or chosen == "azure/<your deployment>":
+    if not chosen or chosen in ("azure/<your deployment>", "azure_ai/<your deployment>"):
         raise CredentialError("a model or deployment name is required")
     if spec.prefix and not chosen.startswith(spec.prefix):
         chosen = spec.prefix + chosen
@@ -145,11 +162,11 @@ def settings_for(
 
 
 def _kwargs(provider: str, settings: Mapping[str, str]) -> dict[str, Any]:
-    spec = PROVIDERS[provider]
+    spec = all_providers()[provider]
     kw: dict[str, Any] = {}
     if spec.key_env and settings.get(spec.key_env):
         kw["api_key"] = settings[spec.key_env]
-    for base_key in ("AZURE_API_BASE", "OLLAMA_API_BASE", "TA_LLM_API_BASE"):
+    for base_key in ("AZURE_API_BASE", "AZURE_AI_API_BASE", "OLLAMA_API_BASE", "TA_LLM_API_BASE"):
         if settings.get(base_key):
             kw["api_base"] = settings[base_key]
     if settings.get("AZURE_API_VERSION"):
@@ -234,7 +251,7 @@ def save_settings(settings: Mapping[str, str], *, path: Path | None = None) -> P
             Path(temporary).unlink(missing_ok=True)
 
     # Clear stale provider extras / keys from earlier setups in the running process.
-    for spec in PROVIDERS.values():
+    for spec in all_providers().values():
         if spec.key_env and spec.key_env not in settings:
             os.environ.pop(spec.key_env, None)
         for extra_key, _ in spec.extras:

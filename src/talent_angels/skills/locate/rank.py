@@ -115,7 +115,11 @@ def group_and_sort_locate(
     group_node_kinds: frozenset[str] = frozenset({"ISCOGroup", "isco group"}),
 ) -> AgentResult:
     """Reorder Locate hits; attach group edges; mark multi-hit as ambiguous."""
-    by_code = any(":search:exact_code:" in pointer.pointer for pointer in result.evidence)
+    # A code or a node ID names exactly one record: never a "did you mean".
+    by_code = any(
+        ":search:exact_code:" in pointer.pointer or ":search:id:" in pointer.pointer
+        for pointer in result.evidence
+    )
     if (
         len(result.nodes) == 1
         and not by_code  # a code names exactly one record ("15-1252.00")

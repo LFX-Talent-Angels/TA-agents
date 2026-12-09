@@ -45,7 +45,7 @@ def summarize_result(result: AgentResult) -> str:
     confidence_pct = f"{result.confidence:.0%}" if result.confidence is not None else "unknown"
     if "ambiguous" in result.warnings:
         choices = result.nodes[:AMBIGUOUS_CHOICE_LIMIT]
-        rendered = "; ".join(f"{node.pref_label} ({node.kind}, id={node.id})" for node in choices)
+        rendered = "; ".join(f"{node.pref_label} ({node.kind})" for node in choices)
         remaining = len(result.nodes) - len(choices)
         remainder = f"; {remaining} more candidate(s)" if remaining else ""
         return (
@@ -78,7 +78,8 @@ def summarize_result(result: AgentResult) -> str:
         return summary
 
     top = result.nodes[0]
-    summary = f"{top.pref_label} ({top.kind}, id={top.id}) — confidence {confidence_pct}"
+    # The node ID stays in the typed result; the sentence a person reads has the name and kind.
+    summary = f"{top.pref_label} ({top.kind}) — confidence {confidence_pct}"
     if len(result.nodes) > 1:
         summary += f"; {len(result.nodes) - 1} other candidate(s)"
     if result.warnings:

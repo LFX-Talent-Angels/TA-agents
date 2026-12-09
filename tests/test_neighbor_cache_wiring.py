@@ -239,9 +239,11 @@ def test_default_registry_wires_the_cache_and_the_opt_out_skips_it(
         registry_module, "_open_default_esco", suite_factory("esco", CountingSuite())
     )
     with default_suite_registry(neighbor_cache=False).open("esco") as runtime:
-        assert not isinstance(runtime.suite, CachedSuite)
+        assert not isinstance(runtime.suite.inner, CachedSuite)  # type: ignore[attr-defined]
     with default_suite_registry().open("esco") as runtime:
-        assert isinstance(runtime.suite, CachedSuite), "production edges get the cache by default"
+        assert isinstance(runtime.suite.inner, CachedSuite), (  # type: ignore[attr-defined]
+            "production edges get the cache by default"
+        )
 
 
 def test_a_failing_cache_never_breaks_a_turn() -> None:

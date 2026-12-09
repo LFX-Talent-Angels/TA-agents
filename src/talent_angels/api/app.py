@@ -38,6 +38,7 @@ from talent_angels.api.schemas import (
     SuiteHealth,
     UsageInfo,
 )
+from talent_angels.api.tag_projects import add_tag_project_routes
 from talent_angels.assistant import run_turn
 from talent_angels.assistant.checkpoint import forget_thread
 from talent_angels.assistant.intent import CAPABILITY_CONNECT, Capability
@@ -129,6 +130,8 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
             llm_provider=provider,
             llm_model="" if provider == "none" else str(getattr(client, "model", "")),
             llm_error=getattr(app.state, "llm_error", None),
+            jobs_enabled=os.environ.get("TA_JOBS_ENABLED") == "1",
+            jobs_allow_model=os.environ.get("TA_JOBS_ALLOW_MODEL") == "1",
         )
 
     @app.post("/v1/query", response_model=QueryResponse)
@@ -235,6 +238,7 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
     add_chat_routes(app)
     add_profile_routes(app)
     add_settings_routes(app)
+    add_tag_project_routes(app)
     return app
 
 

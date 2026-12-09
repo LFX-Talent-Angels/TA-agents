@@ -36,6 +36,8 @@ from talent_angels.tagging.models import CandidateRef, TagRecord, TagUnit, Verdi
 
 _DEFAULT_MAX_RETRIES = 2
 _EXACT_METHODS = frozenset({"exact_code", "exact_pref", "exact_alt", "casefold_pref"})
+#: `source_sha` of a decision made in the app (not read off a workbook).
+APP_SOURCE = "app"
 _REVIEWER_GAP_HINT = "reviewer says an existing skill fits"
 #: Gaps-sheet answers, after casefolding and stripping accents ("Sí" -> "si").
 _GAP_YES = frozenset({"yes", "y", "si", "s"})
@@ -431,8 +433,12 @@ def _apply_approve(
                 f"(the answer is '{latest.verdict.value}'); choose Retry with hint or Mark as gap"
             )
             return None
+    changed = latest.reason_code in ("human_alternative", "human_tag")
     return _human_copy(
-        latest, run_id=run_id, verdict=Verdict.HUMAN_ACCEPTED, reason_code="human_approved"
+        latest,
+        run_id=run_id,
+        verdict=Verdict.HUMAN_ACCEPTED,
+        reason_code=latest.reason_code if changed else "human_approved",
     )
 
 
@@ -733,7 +739,14 @@ def apply_decisions(
     seen_keys: set[str] = set()
     for decision in decisions:
         key = review_key(decision)
-        if ledger.review_applied(key) or key in seen_keys:
+        # A workbook is re-read on every run, so a decision applies once. A save in the app is
+        # one explicit act and may repeat an earlier choice (approve, gap, approve again);
+        # retries stay deduplicated, they spend a limited try.
+        replayable = decision.source_sha == APP_SOURCE and decision.action not in (
+            ReviewAction.RETRY,
+            ReviewAction.REJECT,
+        )
+        if (not replayable and ledger.review_applied(key)) or key in seen_keys:
             continue
         seen_keys.add(key)
         fresh.append((key, decision))
@@ -761,10 +774,14 @@ def apply_decisions(
 
         latest = ledger.latest_for(decision.unit_key, decision.suite)
         if latest is None or latest.fingerprint != decision.base_fp:
+            since = (
+                "the table was loaded; decision ignored (reload and decide again)"
+                if decision.source_sha == APP_SOURCE
+                else "this workbook was written; decision ignored (if you kept an older copy "
+                "open in Numbers or Excel, reopen the file in out/ and decide again)"
+            )
             outcome.warnings.append(
-                f"row {decision.row_id or decision.unit_key}/{decision.suite} changed since this "
-                "workbook was written; decision ignored (if you kept an older copy open in "
-                "Numbers or Excel, reopen the file in out/ and decide again)"
+                f"row {decision.row_id or decision.unit_key}/{decision.suite} changed since {since}"
             )
             continue
 

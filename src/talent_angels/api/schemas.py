@@ -64,6 +64,10 @@ class HealthResponse(BaseModel):
     llm_provider: str = "none"
     llm_model: str = ""
     llm_error: str | None = None
+    #: `TA_JOBS_ENABLED=1`: tagging (uploads and jobs) can be started over HTTP.
+    jobs_enabled: bool = False
+    #: `TA_JOBS_ALLOW_MODEL=1`: a tag job may call the model ("Search again").
+    jobs_allow_model: bool = False
 
 
 class SessionCreated(BaseModel):

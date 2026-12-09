@@ -24,6 +24,8 @@ class SourceRow(BaseModel):
     label: str
     text: str
     order: int
+    #: 1-based sheet row (or CSV record) of a table export, blank rows counted; None elsewhere.
+    source_row: int | None = None
     #: The relationship that links this row to its parent, in a graph export
     #: where a line's kind is the edge (`REQUIRES_PERFORMANCE` ...), not a
     #: heading above it. Empty for tree and table exports.

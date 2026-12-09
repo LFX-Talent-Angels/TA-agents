@@ -76,6 +76,7 @@ from talent_angels.tagging.select import document_context, select_units
 from talent_angels.tagging.twins import describe_csv_twin
 from talent_angels.tagging.verdict import decide
 from talent_angels.tagging.writers.csv import write_gaps_csv
+from talent_angels.tagging.writers.tagged_original import TAGGED_SUFFIX, write_tagged_original
 from talent_angels.tagging.writers.xlsx import build_gap_rows, display_name, write_workbook
 
 #: Not cached — rules 1/3 of the verdict policy (verdict.py) — so a transient outage or a
@@ -114,6 +115,7 @@ def _other_newer_workbooks(out_path: Path) -> list[Path]:
         candidate
         for candidate in sorted(out_path.parent.glob("*.xlsx"))
         if candidate != out_path
+        and not candidate.stem.endswith(TAGGED_SUFFIX)  # ours, written after the workbook
         and not _system_file(candidate.name)
         and candidate.stat().st_mtime > xlsx_mtime
     ]
@@ -863,6 +865,14 @@ def run(
             units, results, suite_names, frozenset(profile.report_kinds)
         )
         write_gaps_csv(out_dir / f"{doc.key}-gaps.csv", workbook_gap_rows)
+        if doc.source_format == "table":
+            tagged = out_dir / f"{doc.key}{TAGGED_SUFFIX}{input_path.suffix.lower()}"
+            try:
+                write_tagged_original(input_path, tagged, doc, units, results, suite_names)
+            except Exception as exc:  # noqa: BLE001 - the workbook is the deliverable; say so
+                run_warnings.append(
+                    f"{input_path.name}: no copy with tag columns ({type(exc).__name__})"
+                )
         outputs.append(str(out_path))
         say(
             f"{doc.key}: done ({len(units)} units, {reused} reused, {searched} searched, "

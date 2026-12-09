@@ -292,3 +292,69 @@ def test_learn_next_after_a_skill_stays_successors() -> None:
 )
 def test_ordinary_chat_lines_stay_with_the_chat(line: str) -> None:
     assert route(line, available=("esco",)) is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "what comes before Python?",
+        "what do I need before Python",
+        "what do I need to learn before Python",
+        "what should I learn before Python",
+        "prerequisites of Python",
+        "what are the prerequisites for Python",
+        "what is a prerequisite for Python",
+    ],
+)
+def test_predecessor_phrasings_route(line: str) -> None:
+    routed = route(line, available=("esco",))
+    assert isinstance(routed, Routed)
+    assert (routed.call.capability, routed.call.input["skill"]) == ("predecessors", "Python")
+
+
+def test_predecessors_take_walk_options_and_ask_when_there_is_no_skill() -> None:
+    routed = route("what comes before SQL, depth 3 and breadth 6")
+    assert isinstance(routed, Routed)
+    assert {"skill": "SQL", "depth": 3, "breadth": 6}.items() <= routed.call.input.items()
+    assert isinstance(route("what comes before?"), Clarify)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "connect these: SQL, Python, statistics, depth 3, breadth 6",
+        "connect these: SQL, Python, statistics depth=3 breadth=6",
+        "connect these: SQL, Python, statistics --depth 3 --breadth 6",
+        "connect these: SQL, Python, statistics, with depth 3 and breadth 6.",
+        "connect these: SQL, Python, and statistics, breadth 6 and depth 3",
+        "connect these: SQL, depth 3, Python and breadth 6, statistics",
+        "connect these: depth 3 and SQL, Python, statistics, breadth 6",
+        "connect these with depth 3, breadth 6: SQL, Python, statistics",
+        "connect these:\nSQL\nPython\nstatistics\ndepth 3\nbreadth 6",
+        "how do these connect: SQL, Python, statistics, depth 3, breadth 6?",
+    ],
+)
+def test_walk_options_are_never_list_items(line: str) -> None:
+    routed = route(line, available=("esco",))
+    assert isinstance(routed, Routed) and routed.call.capability == "discover"
+    items = [i["item"].rstrip("?") for i in routed.call.input["items"]]
+    assert items == ["SQL", "Python", "statistics"]
+    assert (routed.call.input["depth"], routed.call.input["breadth"]) == (3, 6)
+
+
+def test_an_item_that_only_contains_the_word_stays_an_item() -> None:
+    routed = route("connect these: depth perception, breadth-first search, A2 levels")
+    assert isinstance(routed, Routed)
+    assert [i["item"] for i in routed.call.input["items"]] == [
+        "depth perception",
+        "breadth-first search",
+        "A2 levels",
+    ]
+    assert (routed.call.input["depth"], routed.call.input["breadth"]) == (2, 4)
+
+
+def test_a_list_file_keeps_the_walk_options(tmp_path: Path) -> None:
+    items = tmp_path / "items.csv"
+    items.write_text("item\nSQL\n", "utf-8")
+    routed = route(f"discover {items} depth 3", available=("esco",))
+    assert isinstance(routed, Routed) and routed.call.input == {"depth": 3}

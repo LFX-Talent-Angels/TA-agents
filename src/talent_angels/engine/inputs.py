@@ -62,6 +62,10 @@ class SuccessorsRequest(_Request):
     max_nodes: int = Field(default=SUCCESSORS_MAX_NODES, ge=1, le=DEFAULT_MAX_NODES)
 
 
+class PredecessorsRequest(SuccessorsRequest):
+    """The same fields, walked the other way."""
+
+
 class MapRequest(_Request):
     start: str | None = Field(default=None, max_length=MAX_QUESTION_CHARS)
     route_from: str | None = Field(default=None, max_length=MAX_QUESTION_CHARS)

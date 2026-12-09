@@ -7,7 +7,8 @@ from typing import Literal
 
 CommandName = Literal[
     "help", "quit", "save", "resume", "reset", "reset-all", "model", "connect",
-    "map", "discover", "roadmap", "successors", "tag",
+    "map", "discover", "roadmap", "successors", "predecessors",
+    "tag",
 ]  # fmt: skip
 
 _NAME_MAP: dict[str, CommandName] = {
@@ -31,6 +32,7 @@ _NAME_MAP: dict[str, CommandName] = {
     "discover": "discover",
     "roadmap": "roadmap",
     "successors": "successors",
+    "predecessors": "predecessors",
     "tag": "tag",
 }
 

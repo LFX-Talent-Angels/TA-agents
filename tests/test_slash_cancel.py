@@ -233,7 +233,7 @@ def test_map_writes_neither_file_when_esc_comes_while_the_page_is_built(
     assert text == STOPPED and _written() == []
 
 
-@pytest.mark.parametrize("name", ["roadmap", "successors"])
+@pytest.mark.parametrize("name", ["roadmap", "successors", "predecessors"])
 def test_roadmap_and_successors_write_neither_file_when_esc_comes_before_the_write(
     esc: threading.Event, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:

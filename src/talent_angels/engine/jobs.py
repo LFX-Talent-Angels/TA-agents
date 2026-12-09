@@ -18,6 +18,7 @@ remote UI needs it (python-multipart is not a dependency).
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import os
 import re
 import threading
@@ -39,7 +40,7 @@ from talent_angels.engine.registry import (
     prepare,
     run,
 )
-from talent_angels.memory.paths import home
+from talent_angels.memory.paths import current_user, home
 from talent_angels.suites import SuiteRegistry
 
 __all__ = [
@@ -71,6 +72,8 @@ class JobState(BaseModel):
     progress: list[str] = []
     step: dict[str, Any] | None = None  # {"label", "done", "total"}
     result: Result | None = None
+    #: The profile that started the job (`TA_AUTH_MODE=local`); None in the shared home.
+    owner: str | None = None
 
 
 class _PathMoved(Exception):
@@ -166,6 +169,8 @@ def start_job(capability: str, payload: Mapping[str, Any], *, registry: SuiteReg
         except ValueError as exc:
             raise JobRejected(Result(status="invalid_input", error=str(exc))) from exc
     with _lock:
+        # shortcut: one job at a time for the whole process, whoever owns it. Upgrade to a
+        # per-profile limit when several people tag at once.
         if any(t.is_alive() for t in _threads.values()):
             raise JobBusy("a job is already running in this process")
         job_id = uuid.uuid4().hex
@@ -177,11 +182,13 @@ def start_job(capability: str, payload: Mapping[str, Any], *, registry: SuiteReg
             call=Call(capability=cap.name, input=asked.model_dump(mode="json", by_alias=True)),
             pid=os.getpid(),
             started_at=_now(),
+            owner=current_user(),
         )
         _write(state)
+        # The worker runs in the caller's context, so it writes into the caller's own home.
         thread = threading.Thread(
-            target=_work,
-            args=(state, inp, asked, registry, event),
+            target=contextvars.copy_context().run,
+            args=(_work, state, inp, asked, registry, event),
             daemon=True,
             name=f"ta-job-{job_id[:8]}",
         )
@@ -276,6 +283,8 @@ def job_status(job_id: str) -> JobState:
         state = JobState.model_validate_json(_file(job_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):  # not one of ours: report it as unknown, never its content
         return JobState(id=job_id, capability="", status="not_found")
+    if state.owner != current_user():  # someone else's job is not found, not forbidden
+        return JobState(id=job_id[:64], capability="", status="not_found")
     if state.status == "running":
         state.cancel_requested = state.cancel_requested or _marker(job_id).exists()
         thread = _threads.get(job_id)

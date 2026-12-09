@@ -8,6 +8,7 @@ and the caller is on the same machine. Key values are write-only: nothing here r
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from dotenv import dotenv_values
@@ -15,9 +16,11 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from talent_angels.api.chat import admin_allowed
+from talent_angels.api.llm_state import user_env
 from talent_angels.env import load_local_dotenv, local_dotenv_candidates
 from talent_angels.llm.factory import get_answer_mode, get_llm_client
 from talent_angels.llm.stub_client import StubLLMClient
+from talent_angels.memory.paths import current_user
 from talent_angels.session import credentials
 from talent_angels.session.credentials import CredentialError, all_providers
 
@@ -51,6 +54,8 @@ def _file_values(path: Any) -> dict[str, str | None]:
 
 
 def _source(app: FastAPI, name: str) -> str:
+    if current_user() and name in _file_values(credentials.settings_path()):
+        return "llm.env"
     if name in app.state.shell_env:
         return "shell"
     if name in _file_values(credentials.settings_path()):
@@ -72,9 +77,15 @@ def _preset(model: str, provider: str) -> str:
     return "litellm"
 
 
+def _env() -> Mapping[str, str]:
+    """The settings this request sees: the profile's own over the server's, or the process."""
+    return user_env() if current_user() else os.environ
+
+
 def _describe(app: FastAPI) -> dict[str, Any]:
-    provider = os.environ.get("LLM_PROVIDER", "none").strip().lower() or "none"
-    model = "" if provider == "none" else os.environ.get("LLM_MODEL", "").strip()
+    env = _env()
+    provider = env.get("LLM_PROVIDER", "none").strip().lower() or "none"
+    model = "" if provider == "none" else env.get("LLM_MODEL", "").strip()
     providers: list[dict[str, Any]] = []
     keys: dict[str, dict[str, Any]] = {}
     for pid, spec in all_providers().items():
@@ -92,14 +103,14 @@ def _describe(app: FastAPI) -> dict[str, Any]:
         )
         if spec.key_env:
             keys[spec.key_env] = {
-                "set": bool(os.environ.get(spec.key_env, "").strip()),
+                "set": bool(env.get(spec.key_env, "").strip()),
                 "source": _source(app, spec.key_env),
             }
         for name, _ in spec.extras:  # base URLs and versions: configuration, not secrets
             keys[name] = {
-                "set": bool(os.environ.get(name, "").strip()),
+                "set": bool(env.get(name, "").strip()),
                 "source": _source(app, name),
-                "value": os.environ.get(name, ""),
+                "value": env.get(name, ""),
             }
     return {
         "enabled": True,
@@ -108,8 +119,8 @@ def _describe(app: FastAPI) -> dict[str, Any]:
             "provider": provider,
             "preset": _preset(model, provider),
             "model": model,
-            "answer_mode": get_answer_mode(),
-            "reasoning": os.environ.get("LLM_REASONING_ENABLED", "false").strip().lower()
+            "answer_mode": get_answer_mode(env),
+            "reasoning": env.get("LLM_REASONING_ENABLED", "false").strip().lower()
             in {"1", "true", "yes", "on"},
         },
         "keys": keys,
@@ -128,8 +139,8 @@ def _build(body: LlmSettingsIn) -> tuple[str, dict[str, str]]:
     spec = specs[body.provider]
     key = body.key
     if not (key and key.strip()) and spec.key_env:
-        key = os.environ.get(spec.key_env) or None
-    extras = {n: os.environ.get(n, "") for n, _ in spec.extras} | {
+        key = _env().get(spec.key_env) or None
+    extras = {n: _env().get(n, "") for n, _ in spec.extras} | {
         k: v for k, v in body.extras.items() if v.strip()
     }
     try:
@@ -177,15 +188,18 @@ def add_settings_routes(app: FastAPI) -> None:
     def save_settings(body: LlmSettingsIn, request: Request) -> dict[str, Any]:
         _require_admin(request)
         _, settings = _build(body)
+        mine = current_user() is not None
         try:
-            credentials.save_settings(settings)
+            # A profile's file is read per request; only the shared home changes the environment.
+            credentials.save_settings(settings, apply_env=not mine)
         except CredentialError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from None
-        _rebuild(app)
+        if not mine:
+            _rebuild(app)
         warnings = [
             f"{name} is also set in the shell that started the server, and it wins after a restart."
             for name in settings
-            if name in app.state.shell_env
+            if name in app.state.shell_env and not mine
         ]
         return {**_describe(app), "warnings": warnings}
 
@@ -193,6 +207,8 @@ def add_settings_routes(app: FastAPI) -> None:
     def revert_settings(request: Request) -> dict[str, Any]:
         _require_admin(request)
         credentials.settings_path().unlink(missing_ok=True)
+        if current_user():  # the profile falls back to the server's settings on its next request
+            return _describe(app)
         # Forget what the saved file set, then read `.env` again: shell > .env, as at startup.
         managed = {"LLM_PROVIDER", "LLM_MODEL", "ANSWER_MODE", "LLM_REASONING_ENABLED"}
         for spec in all_providers().values():

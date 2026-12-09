@@ -1,4 +1,4 @@
-"""The three result pages: map (and route map), successors, roadmap. Built from the JSON the
+"""The result pages: map (and route map), successors, predecessors, roadmap. Built from the JSON the
 CLI prints, so a page can be rebuilt from a saved file; no graph or model call happens here.
 """
 
@@ -46,6 +46,10 @@ _REASON = {
     "esco:related-later-reuse": "related, later",
     "sfia:next-level": "next level",
     "sfia:first-level": "first level",
+    "esco:essential": "needed first",
+    "esco:broader": "broader",
+    "esco:related-earlier-reuse": "related, earlier",
+    "sfia:previous-level": "previous level",
 }
 
 
@@ -216,6 +220,16 @@ def map_page(data: Json) -> str:
 
 def successors_page(data: Json) -> str:
     """What comes after a skill: a tree, stated links solid and policy links dashed."""
+    return _walk_page(data, before=False)
+
+
+def predecessors_page(data: Json) -> str:
+    """The mirror: X on the left, each column one step further back."""
+    return _walk_page(data, before=True)
+
+
+def _walk_page(data: Json, *, before: bool) -> str:
+    when = "before" if before else "after"
     parts = [
         legend(
             [("e-stated", "stated by the taxonomy"), ("e-policy", "our reading (policy), dashed")]
@@ -233,20 +247,23 @@ def successors_page(data: Json) -> str:
                   " · ".join(filter(None, [name, n["kind"], n.get("reuse_level")])))
             for n in nodes
         ]  # fmt: skip
+        # the tree is laid out from X, so a "before" edge (earlier to later) is turned round
+        ends = ("to_id", "from_id") if before else ("from_id", "to_id")
         tedges = [
             TEdge(
-                e["from_id"], e["to_id"], _REASON.get(e["reason"], e["reason"].split(":")[-1]),
+                e[ends[0]], e[ends[1]], _REASON.get(e["reason"], e["reason"].split(":")[-1]),
                 "e-stated" if e["kind"] == "stated" else "e-policy",
                 f"{e['kind']}: {e['reason']}",
             )
             for e in part["edges"]
         ]  # fmt: skip
         aria = (
-            f"What comes after {data['x']} in {name}: {len(nodes)} skills, "
-            "start on the left, later steps to the right; solid lines are stated by the "
-            "taxonomy, dashed lines are policy"
+            f"What comes {when} {data['x']} in {name}: {len(nodes)} skills, "
+            f"start on the left, {'earlier' if before else 'later'} steps to the right; solid "
+            "lines are stated by the taxonomy, dashed lines are policy"
         )
-        titles = ["Start", *(f"{k} step{'s' * (k > 1)} later" for k in range(1, 6))]
+        ago = "before" if before else "later"
+        titles = ["Start", *(f"{k} step{'s' * (k > 1)} {ago}" for k in range(1, 6))]
         fig = tree_figure(
             tnodes, tedges, [*_KINDS, ("e-stated", "stated"), ("e-policy", "policy")],
             aria=aria, column_titles=titles,
@@ -256,15 +273,15 @@ def successors_page(data: Json) -> str:
             [n["depth"], n["label"], n["kind"], n.get("reuse_level") or "", cite(n.get("cite"))]
             for n in nodes
         ]
-        kinds = {e["to_id"]: e["kind"] for e in part["edges"]}
+        kinds = {e[ends[1]]: e["kind"] for e in part["edges"]}
         rows = [r + [kinds.get(n["id"], "start")] for r, n in zip(rows, nodes, strict=True)]
         table_html = table(["Step", "Label", "Kind", "Reuse level", "Source", "Link"], rows)
         parts.append(section(f"{name}: {len(nodes)} skills", extra + fig + table_html, tag=name))
     parts.append(note(data["meaning"].capitalize() + "."))
-    lead = note(f"After “{data['x']}”, under policy {data['policy']}.")
+    lead = note(f"{when.title()} “{data['x']}”, under policy {data['policy']}.")
     if not shown:
         lead += note("No taxonomy returned a tree for this skill.", warn=True)
-    return page(f"What comes after: {trim(data['x'], 80)}", "".join(parts), lead=lead)
+    return page(f"What comes {when}: {trim(data['x'], 80)}", "".join(parts), lead=lead)
 
 
 # ---------------------------------------------------------------- roadmap

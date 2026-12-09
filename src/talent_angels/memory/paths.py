@@ -22,6 +22,7 @@ parent of the file they write); readers treat a missing home as empty.
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 from pathlib import Path
 
 # src/talent_angels/memory/paths.py → candidate repository root.
@@ -42,8 +43,22 @@ def project_root() -> Path | None:
     return _CANDIDATE_ROOT if _is_source_checkout(_CANDIDATE_ROOT) else None
 
 
-def home() -> Path:
-    """The memory home for this call. Pure: never creates anything."""
+#: The profile id of the request being served, set by the identity middleware (`identity.py`).
+#: None means "no per-user homes": today's one shared home. Context variables follow a request
+#: into the threads it starts when they are started with `contextvars.copy_context().run`.
+_USER: ContextVar[str | None] = ContextVar("ta_user", default=None)
+
+
+def bind_user(profile_id: str | None) -> None:
+    _USER.set(profile_id)
+
+
+def current_user() -> str | None:
+    return _USER.get()
+
+
+def base_home() -> Path:
+    """The server's own home, before any per-user folder."""
     override = os.environ.get("TA_AGENTS_HOME", "").strip()
     if override:
         return Path(override).expanduser()
@@ -51,6 +66,27 @@ def home() -> Path:
     if root is not None:
         return root / ".ta-agents"
     return Path.home() / ".ta-agents"
+
+
+def users_root() -> Path:
+    """Where the per-user homes live: ``<TA_USERS_ROOT or the server home>/users``."""
+    override = os.environ.get("TA_USERS_ROOT", "").strip()
+    return (Path(override).expanduser() if override else base_home()) / "users"
+
+
+def user_home(profile_id: str) -> Path:
+    return users_root() / profile_id
+
+
+def home() -> Path:
+    """The memory home for this call. Pure: never creates anything.
+
+    Inside a request that carries a profile (`TA_AUTH_MODE=local`) this is that person's own
+    folder, so every file below (profile, memory, sessions, run-log, outputs, jobs, model
+    settings) is theirs alone; otherwise it is the one shared home.
+    """
+    user = _USER.get()
+    return user_home(user) if user else base_home()
 
 
 def ensure_home() -> Path:

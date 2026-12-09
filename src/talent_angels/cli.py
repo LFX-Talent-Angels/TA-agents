@@ -39,7 +39,7 @@ from talent_angels.evals.quality import (
 )
 from talent_angels.llm.factory import get_answer_mode, get_llm_client
 from talent_angels.query_details import write_query_details
-from talent_angels.report.pages import map_page, roadmap_page, successors_page
+from talent_angels.report.pages import map_page, predecessors_page, roadmap_page, successors_page
 from talent_angels.runlog.report import render_recent_report
 from talent_angels.session.copy import (
     ADVICE_REFUSE,
@@ -66,7 +66,7 @@ from talent_angels.skills.connect.neighbourhood import (
 )
 from talent_angels.skills.pathfind.dispatch import pathfind_one
 from talent_angels.skills.roadmap import DEFAULT_MAX_NODES as SUCCESSORS_MAX_NODES
-from talent_angels.skills.roadmap import MAX_PER_STEP, roadmap, successors
+from talent_angels.skills.roadmap import MAX_PER_STEP, predecessors, roadmap, successors
 from talent_angels.suites import SuiteRegistry, UnknownSuiteError, default_suite_registry
 
 GOLDEN_LOCATE_PATH = Path(__file__).resolve().parents[2] / "tests" / "evals" / "golden_locate.json"
@@ -241,31 +241,33 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Also write this result as a self-contained HTML page (the JSON still prints).",
     )
 
-    successors_parser = sub.add_parser(
-        "successors",
-        help="What comes after a skill, as a tree under learn-order-v1 (no model call).",
-    )
-    successors_parser.add_argument("start", metavar="X", help="Node ID or name")
-    successors_parser.add_argument(
-        "--suites", default=None, help="Comma-separated taxonomies, e.g. esco,sfia (default all)."
-    )
-    successors_parser.add_argument("--depth", type=int, choices=range(1, MAX_DEPTH + 1), default=2)
-    successors_parser.add_argument(
-        "--breadth", type=int, choices=range(1, MAX_BREADTH + 1), default=4
-    )
-    successors_parser.add_argument(
-        "--max-nodes",
-        type=_max_nodes,
-        default=SUCCESSORS_MAX_NODES,
-        help=f"Hard cap on nodes per taxonomy, 1..{DEFAULT_MAX_NODES}.",
-    )
-
-    successors_parser.add_argument(
-        "--html",
-        default=None,
-        metavar="PATH",
-        help="Also write this result as a self-contained HTML page (the JSON still prints).",
-    )
+    for command, when in (("successors", "after"), ("predecessors", "before")):
+        walk_parser = sub.add_parser(
+            command,
+            help=f"What comes {when} a skill, as a tree under learn-order-v1 (no model call).",
+        )
+        walk_parser.add_argument("start", metavar="X", help="Node ID or name")
+        walk_parser.add_argument(
+            "--suites",
+            default=None,
+            help="Comma-separated taxonomies, e.g. esco,sfia (default all).",
+        )
+        walk_parser.add_argument("--depth", type=int, choices=range(1, MAX_DEPTH + 1), default=2)
+        walk_parser.add_argument(
+            "--breadth", type=int, choices=range(1, MAX_BREADTH + 1), default=4
+        )
+        walk_parser.add_argument(
+            "--max-nodes",
+            type=_max_nodes,
+            default=SUCCESSORS_MAX_NODES,
+            help=f"Hard cap on nodes per taxonomy, 1..{DEFAULT_MAX_NODES}.",
+        )
+        walk_parser.add_argument(
+            "--html",
+            default=None,
+            metavar="PATH",
+            help="Also write this result as a self-contained HTML page (the JSON still prints).",
+        )
 
     capabilities_parser = sub.add_parser(
         "capabilities", help="List what the engine can do (the manifest)."
@@ -369,7 +371,7 @@ def main(argv: Sequence[str] | None = None, *, registry: SuiteRegistry | None = 
         return _run_map(args, selected_registry)
     if args.command == "discover":
         return _run_discover(args, selected_registry)
-    if args.command in {"roadmap", "successors"}:
+    if args.command in {"roadmap", "successors", "predecessors"}:
         return _run_order(args, selected_registry)
     if args.command == "run":
         return _run_engine(args, selected_registry)
@@ -548,11 +550,19 @@ def _run_map(args: argparse.Namespace, registry: SuiteRegistry) -> int:
 
 def _run_order(args: argparse.Namespace, registry: SuiteRegistry) -> int:
     suites = args.suites.split(",") if args.suites else None
+    walks = {
+        "successors": (successors, successors_page),
+        "predecessors": (predecessors, predecessors_page),
+    }
     try:
-        data = (
-            roadmap(registry, args.source, args.target, suites=suites, per_step=args.per_step)
-            if args.command == "roadmap"
-            else successors(
+        if args.command == "roadmap":
+            data = roadmap(
+                registry, args.source, args.target, suites=suites, per_step=args.per_step
+            )
+            page = roadmap_page
+        else:
+            walk, page = walks[args.command]
+            data = walk(
                 registry,
                 args.start,
                 suites=suites,
@@ -560,12 +570,11 @@ def _run_order(args: argparse.Namespace, registry: SuiteRegistry) -> int:
                 breadth=args.breadth,
                 max_nodes=args.max_nodes,
             )
-        )
     except (ValueError, UnknownSuiteError) as exc:
         print(f"{args.command}: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(data, ensure_ascii=False, indent=2))
-    _write_html(args, roadmap_page if args.command == "roadmap" else successors_page, data)
+    _write_html(args, page, data)
     for name, part in data["suites"].items():
         if part["status"] == "ambiguous":
             options = "; ".join(f"{c['label']} = {c['id']}" for c in part["candidates"])

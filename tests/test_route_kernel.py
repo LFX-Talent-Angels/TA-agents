@@ -255,6 +255,8 @@ def test_a_named_taxonomy_without_a_registry_argument_is_not_called_unattached()
     [
         (f"I want to go from {A.id} to {B.id}, what do I learn first?", "roadmap"),
         ("what should I learn next after statistics", "successors"),
+        ("what should I learn before statistics", "predecessors"),
+        ("what do I need before statistics", "predecessors"),
     ],
 )
 def test_learning_questions_that_look_like_advice_still_run(

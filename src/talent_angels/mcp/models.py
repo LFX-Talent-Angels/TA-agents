@@ -186,7 +186,7 @@ class DiscoverPayload(BaseModel):
 
 
 class OrderPayload(BaseModel):
-    """roadmap and successors: the ``learn-order-v1`` JSON, as is."""
+    """roadmap, successors and predecessors: the ``learn-order-v1`` JSON, as is."""
 
     model_config = ConfigDict(extra="allow")
 

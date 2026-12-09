@@ -62,7 +62,9 @@ class LearnOrderPolicy:
     min_level_jump: float = 0.5  # O*NET: B's level above A's by at least this
     level_digits: int = 2
     lookup_budget: int = 300  # extra get_neighbors calls to read a node's own properties
-    related_pool: int = 30  # related skills whose reuse level is read per node (successors)
+    related_pool: int = (
+        30  # related skills whose reuse level is read per node (successors, predecessors)
+    )
 
 
 ROUTE_RANK_V1 = RouteRankPolicy()

@@ -36,6 +36,7 @@ CASES: list[tuple[str, dict[str, Any]]] = [
     ("roadmap", {"from": "software developer", "to": "data scientist"}),
     ("roadmap", {"from": "15-2051.01", "to": "15-2051.00", "suites": ["onet"]}),
     ("successors", {"skill": SKILL}),
+    ("predecessors", {"skill": SKILL}),
     ("discover", {"items": [{"item": "web developer", "related_to": ["JavaScript"]},
                             {"item": "data analyst"}], "depth": 2}),
     ("locate", {"text": "software developer", "kind": "occupation", "suite": "esco"}),

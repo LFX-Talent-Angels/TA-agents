@@ -4,6 +4,8 @@ LFX Talent Angels voice — no taxonomy product names in identity lines.
 """
 
 GREETING = "Hey. I'm here.\n\nTry a job title, or ask what I can do."
+THANKS_REPLY = "You're welcome. Name another job or skill whenever you like."
+BYE_REPLY = "Goodbye. Come back anytime to look up jobs, skills, or learning paths."
 
 WELCOME = (
     "LFX Talent Angels — map jobs and skills across the attached taxonomies.\n\n"
@@ -13,6 +15,12 @@ WELCOME = (
 HELP_INTRO = (
     "I look up occupations and skills, then list what's connected once we "
     "agree which title you mean. I won't guess a match."
+)
+
+ABOUT_TA = (
+    "Talent Angels is one engine over five job and skill taxonomies "
+    "(ESCO, O*NET, SFIA, BLS, and Sweden JobTech). Every occupation, skill, pay figure, and route "
+    "is cited from the taxonomy graphs—never guessed."
 )
 
 COMMANDS_BLOCK = (
@@ -160,3 +168,8 @@ WEB_HELP_TEXT = (
     f"{HELP_INTRO}\n\n{WEB_COMMANDS_BLOCK}\n\n"
     "Type a job title, ask about essential skills, or pick a numbered choice."
 )
+
+
+def what_can_do_text(*, web: bool = False) -> str:
+    """Generated from COMMANDS_BLOCK so it can never name a nonexistent command."""
+    return WEB_HELP_TEXT if web else HELP_TEXT

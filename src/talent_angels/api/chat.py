@@ -31,7 +31,7 @@ from talent_angels.llm.protocol import TurnCancelled, bind_cancel
 from talent_angels.memory.paths import current_user
 from talent_angels.query_details import write_query_details
 from talent_angels.session.commands import UnknownCommand, parse_command
-from talent_angels.session.copy import COMMANDS_BLOCK, STOPPED, WEB_HELP_TEXT
+from talent_angels.session.copy import COMMANDS_BLOCK, HELP_TEXT, STOPPED, WEB_HELP_TEXT
 from talent_angels.session.kernel import handle_line
 from talent_angels.session.pathfind_view import pathfind_data
 from talent_angels.session.route import Routed
@@ -39,6 +39,7 @@ from talent_angels.session.route import route as route_plain
 from talent_angels.session.router import route_line
 from talent_angels.session.slash import capture_outputs
 from talent_angels.session.store import load_session, new_session, save_session, session_exists
+from talent_angels.session.understand import understand_enabled
 
 LOOPBACK = {"127.0.0.1", "::1"}
 
@@ -96,6 +97,9 @@ class ChatResponse(BaseModel):
     usage: UsageInfo | None = None
     #: "login": ask for the key in the settings dialog. "model_pick": open the model picker.
     request: Literal["login", "model_pick"] | None = None
+    level: Literal[0, 1, 2, 3] | None = None
+    understand_by: Literal["rule", "model"] | None = None
+    clarify_options: list[str] = []
 
 
 class CommandInfo(BaseModel):
@@ -128,6 +132,8 @@ _WEB_WORDING = (
 
 def web_text(text: str) -> str:
     """The terminal reply as the browser should read it: no server paths, node ids or folders."""
+    if text == HELP_TEXT:
+        return WEB_HELP_TEXT
     text = _SERVER_FILE_LINE.sub("", text)
     for pattern, replacement in _WEB_WORDING:
         text = pattern.sub(replacement, text)
@@ -168,6 +174,8 @@ def _make_runner(app: FastAPI, outcomes: list[tuple[TurnOutcome, str]], thread_i
         force_capability: Any = None,
         area: Any = None,
         suite: Any = None,
+        preset_draft: Any = None,
+        plan_effort: str = "none",
     ) -> TurnOutcome:
         outcome = run_turn(
             registry=app.state.registry,
@@ -183,6 +191,8 @@ def _make_runner(app: FastAPI, outcomes: list[tuple[TurnOutcome, str]], thread_i
             area=area,
             suite_override=suite,
             thread_id=thread_id,
+            preset_draft=preset_draft,
+            plan_effort=plan_effort,
         )
         outcomes.append((outcome, question))
         return outcome
@@ -259,7 +269,14 @@ def add_chat_routes(app: FastAPI) -> None:
             return done(ChatResponse(session_id=state.session_id, text=refused, kind="command"))
         if _command_name(payload.text) == "help":
             return done(
-                ChatResponse(session_id=state.session_id, text=WEB_HELP_TEXT, kind="command")
+                ChatResponse(
+                    session_id=state.session_id,
+                    text=WEB_HELP_TEXT,
+                    kind="command",
+                    source_note="From Talent Angels" if understand_enabled() else None,
+                    level=0 if understand_enabled() else None,
+                    understand_by="rule" if understand_enabled() else None,
+                )
             )
 
         turn_state = state.model_copy(deep=True)
@@ -278,6 +295,7 @@ def add_chat_routes(app: FastAPI) -> None:
                     intent_llm_client=llm_client(app, role="intent"),
                     answer_llm_client=llm_client(app, role="answer"),
                     registry=app.state.registry,
+                    web=True,
                 )
         except TurnCancelled:
             # Nothing is saved: the session stays as it was before this line.
@@ -321,7 +339,8 @@ def add_chat_routes(app: FastAPI) -> None:
                 pending_count=reply.pending_count,
                 pending=reply.pending,
                 bound_label=reply.bound_label,
-                source_note=reply.source_note,
+                source_note=reply.source_note
+                or ("From Talent Angels" if reply.level == 0 else None),
                 files=[name for c in captured for name in c.files],
                 usage=(
                     UsageInfo(
@@ -338,6 +357,9 @@ def add_chat_routes(app: FastAPI) -> None:
                 else "model_pick"
                 if reply.request_model_pick
                 else None,
+                level=reply.level,
+                understand_by=reply.understand_by,
+                clarify_options=list(reply.clarify_options),
             )
         )
 

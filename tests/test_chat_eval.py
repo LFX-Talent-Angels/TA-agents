@@ -37,7 +37,7 @@ def test_stub_eval_runner_on_five_lines(tmp_path: Path, monkeypatch: pytest.Monk
     assert report.total == 5
     assert report.total_model_calls == 0
     assert report.total_failed_calls == 0
-    assert all(r.level is None for r in report.results)
+    assert all(r.level in (0, 1, 2, 3) for r in report.results)
 
     out_file = write_report(report, tmp_path / "chat-test.json")
     loaded = json.loads(out_file.read_text(encoding="utf-8"))

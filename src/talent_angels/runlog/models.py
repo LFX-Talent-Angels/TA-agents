@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -96,3 +97,4 @@ class RunLogRecord(BaseModel):
     graph: GraphStats = Field(default_factory=GraphStats)
     cost_usd: CostBreakdown = Field(default_factory=CostBreakdown)
     result: ResultSummary = Field(default_factory=ResultSummary)
+    decision: dict[str, Any] | None = None

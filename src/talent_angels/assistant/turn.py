@@ -366,6 +366,8 @@ def _run_turn(
     area: AreaRequest | None = None,
     intent_llm_client: LLMClient | None = None,
     answer_llm_client: LLMClient | None = None,
+    preset_draft: PlanDraft | None = None,
+    plan_effort: str = "none",
 ) -> TurnOutcome:
     """Run one turn and append its run-log record.
 
@@ -420,6 +422,8 @@ def _run_turn(
             area=area,
             intent_llm_client=intent_llm_client,
             answer_llm_client=answer_llm_client,
+            preset_draft=preset_draft,
+            plan_effort=plan_effort,
         )
     except UnknownSuiteError:
         raise
@@ -470,6 +474,8 @@ def _run_turn_checked(
     area: AreaRequest | None = None,
     intent_llm_client: LLMClient | None = None,
     answer_llm_client: LLMClient | None = None,
+    preset_draft: PlanDraft | None = None,
+    plan_effort: str = "none",
 ) -> TurnOutcome:
     if registry is None:
         if suite is None:
@@ -541,6 +547,8 @@ def _run_turn_checked(
             suite_override=suite_override,
             input_warnings=input_warnings,
             area=area,
+            preset_draft=preset_draft,
+            plan_effort=plan_effort,
         ),
         config=thread_config(thread_id) if thread_id else {},
     )

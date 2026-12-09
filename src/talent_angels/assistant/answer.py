@@ -11,6 +11,7 @@ from talent_angels.assistant.llm_call import measure_complete
 from talent_angels.contracts import AgentResult
 from talent_angels.llm import LLMClient, Message
 from talent_angels.runlog import StageUsage
+from talent_angels.session.commands import sanitize_slash_commands
 from talent_angels.session.grounding import grounded
 
 AMBIGUOUS_CHOICE_LIMIT = 3
@@ -138,4 +139,5 @@ def build_answer(
         llm_result, stage = measure_complete(llm_client, messages, stage="answer", effort="none")
     except RuntimeError:
         return summary, None
-    return grounded(llm_result.text, summary) or summary, stage
+    cleaned = sanitize_slash_commands(llm_result.text)
+    return (grounded(cleaned, summary) if cleaned else "") or summary, stage

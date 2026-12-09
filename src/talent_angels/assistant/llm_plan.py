@@ -18,7 +18,7 @@ from talent_angels.assistant.intent import (
 )
 from talent_angels.assistant.llm_call import measure_complete
 from talent_angels.assistant.planning import ExecutionPlan, build_plan, build_plan_for_capability
-from talent_angels.llm import LLMClient, Message
+from talent_angels.llm import Effort, LLMClient, Message
 from talent_angels.memory.plan_cache import get_plan, plan_key, set_plan
 from talent_angels.memory.profile import (
     find_pathfind_references,
@@ -621,8 +621,17 @@ def interpret_question(
     suites: tuple[str, ...] | None = None,
     forced_capability: Capability | None = None,
     profile: str | None = None,
+    preset_draft: PlanDraft | None = None,
+    effort: Effort = "none",
 ) -> InterpretedPlan:
     selected = suites or ((suite_name,) if suite_name else (ESCO_SUITE_NAME,))
+    if preset_draft is not None:
+        return InterpretedPlan(
+            plan=build_plan_for_capability(preset_draft.target, suites=selected),
+            draft=preset_draft,
+            heuristic=False,
+            stage=None,
+        )
     if forced_capability is not None:
         return InterpretedPlan(
             plan=build_plan_for_capability(forced_capability, suites=selected),
@@ -679,7 +688,7 @@ def interpret_question(
                     Message(role="user", content=planner_message(question, profile)),
                 ],
                 stage="intent",
-                effort="none",
+                effort=effort,
             )
         except RuntimeError:
             break

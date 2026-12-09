@@ -16,6 +16,7 @@ from talent_angels.llm import LLMClient, Message
 from talent_angels.llm.protocol import uses_chat_phrasing
 from talent_angels.memory.agent_notes import notes_prefix
 from talent_angels.memory.profile import profile_prefix
+from talent_angels.session.commands import sanitize_slash_commands
 from talent_angels.session.followup import relation_tags
 from talent_angels.session.grounding import grounded
 from talent_angels.session.i18n import language
@@ -114,7 +115,10 @@ def phrase_chat(
         return fallback
     if mode == "miss" and _looks_like_invented_miss(text):
         return fallback
-    return grounded(text, fallback + "\n" + hint) or fallback
+    cleaned = sanitize_slash_commands(text)
+    if not cleaned:
+        return fallback
+    return grounded(cleaned, fallback + "\n" + hint) or fallback
 
 
 def phrase_map(
@@ -151,7 +155,10 @@ def phrase_map(
         return fallback
     if _names_the_product(text):
         return fallback
-    return grounded(text, card) or fallback
+    cleaned = sanitize_slash_commands(text)
+    if not cleaned:
+        return fallback
+    return grounded(cleaned, card) or fallback
 
 
 def locate_card(result: AgentResult) -> str:

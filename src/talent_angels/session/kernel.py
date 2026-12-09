@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextvars
 import copy
+import inspect
 import json
 import logging
 import re
@@ -38,30 +39,37 @@ from talent_angels.memory.profile import (
     profile_titles,
     write_goal,
     write_rejected,
+    write_skill,
     write_standing,
 )
-from talent_angels.runlog import GenAIUsage, RunLogRecord, append_record
+from talent_angels.runlog import EfficiencyInfo, GenAIUsage, RunLogRecord, append_record
 from talent_angels.session.advice import advice_plan
 from talent_angels.session.budget import model_view
 from talent_angels.session.catalog import FreeModel
 from talent_angels.session.commands import UnknownCommand, parse_command
 from talent_angels.session.compare_view import render_compare
 from talent_angels.session.copy import (
+    ABOUT_TA,
     ADVICE_REFUSE,
+    BYE_REPLY,
     CATALOGUE_REFUSE,
     COMMANDS_BLOCK,
     CONNECT_MORE_HINT,
     GREETING,
     HELP_INTRO,
     HELP_TEXT,
+    ROUTE_CLARIFY,
     SALARY_NOTE,
     SALARY_REFUSE,
+    SCOPE_REFUSE,
     SECRET_REFUSE,
     STOPPED,
     TAG_CANCELLED,
     TAG_CONFIRM,
     TAG_NO_MODEL,
+    THANKS_REPLY,
     UNKNOWN_COMMAND,
+    what_can_do_text,
 )
 from talent_angels.session.followup import (
     can_expand_connect,
@@ -112,6 +120,7 @@ from talent_angels.session.store import (
     sessions_dir,
 )
 from talent_angels.session.switch import SwitchError, apply, current_choice, load_catalogue, resolve
+from talent_angels.session.understand import Decision, understand, understand_enabled
 from talent_angels.session.working_set import pair_followup, refers_to_one, remember
 from talent_angels.skills.connect.compare import CAPABILITY_COMPARE
 from talent_angels.skills.locate.areas import AreaRequest
@@ -167,6 +176,10 @@ class ChatReply:
     # /model with no argument. The picker needs a terminal, which the kernel
     # does not have, so the caller runs it and reports back.
     request_model_pick: bool = False
+    #: Populated when ``TA_UNDERSTAND`` is on (Task W2.1).
+    level: Literal[0, 1, 2, 3] | None = None
+    understand_by: Literal["rule", "model"] | None = None
+    clarify_options: tuple[str, ...] = ()
 
 
 class TurnRunner(Protocol):
@@ -192,13 +205,14 @@ def handle_line(
     answer_llm_client: LLMClient | None = None,
     registry: SuiteRegistry | None = None,
     on_capability: Callable[[], None] | None = None,
+    web: bool = False,
 ) -> ChatReply:
     """One line in, one reply out, and what the reply asks for (`ChatReply.pending`)."""
     listed_before = state.pending  # a new list object means this turn made a new list
     reply = _handle_line_core(
         state, text, runner=runner, llm_client=llm_client,
         intent_llm_client=intent_llm_client, answer_llm_client=answer_llm_client,
-        registry=registry, on_capability=on_capability,
+        registry=registry, on_capability=on_capability, web=web,
     )  # fmt: skip
     asks: Literal["choice", "confirm"] | None = None
     if state.pending_call is not None:
@@ -218,6 +232,7 @@ def _handle_line_core(
     answer_llm_client: LLMClient | None = None,
     registry: SuiteRegistry | None = None,
     on_capability: Callable[[], None] | None = None,
+    web: bool = False,
 ) -> ChatReply:
     """Mutate state (transcript, binding, pending). Never search for a bare number.
 
@@ -267,6 +282,7 @@ def _handle_line_core(
             llm_client=answer_llm_client or llm_client,
             intent_llm_client=intent_llm_client or llm_client,
             registry=registry,
+            web=web,
         )
         if not isinstance(decided, Routed):
             return decided or _handle_line(
@@ -283,7 +299,59 @@ def _handle_line_core(
             return start(call, prefix=TAG_NO_MODEL + "\n", by=decided.by)
         state.pending_call = call.model_dump(mode="json")
         return _finish(state, text, _tag_confirm(call, registry or default_suite_registry()))
-    return start(call, by=decided.by, file=decided.file)
+    if (
+        understand_enabled()
+        and call.capability == "discover"
+        and len(call.input.get("items") or []) > 20
+    ):
+        state.pending_call = call.model_dump(mode="json")
+        count = len(call.input.get("items") or [])
+        return replace(
+            _finish(
+                state,
+                text,
+                f"Found {count} items to map across the taxonomies. Reply **yes** to start.",
+            ),
+            level=3,
+            understand_by="rule" if decided.by == "keyword" else "model",
+        )
+    started_reply = start(call, by=decided.by, file=decided.file)
+    if understand_enabled():
+        return replace(
+            started_reply,
+            level=3 if call.capability == "tag" and not call.input.get("no_llm", True) else 1,
+            understand_by="rule" if decided.by == "keyword" else "model",
+        )
+    return started_reply
+
+
+def _log_understand(text: str, decision: Decision) -> None:
+    if decision.intent == "command":
+        return
+    try:
+        s = decision.stage
+        record = RunLogRecord(
+            suite="engine",
+            plan=["understand", decision.intent],
+            question=text,
+            efficiency=EfficiencyInfo(heuristic_intent=decision.by == "rule"),
+            decision={
+                "by": decision.by,
+                "level": decision.level,
+                "intent": decision.intent,
+                "capability": decision.capability,
+            },
+            gen_ai=(
+                GenAIUsage(provider_name=s.provider_name, request_model=s.request_model)
+                if s
+                else GenAIUsage()
+            ),
+        )
+        if s is not None:
+            record = with_extra_stages(record, [s])
+        append_record(record)
+    except Exception:  # noqa: BLE001 - never fail a turn over run-log I/O
+        _log.warning("failed to write understand run-log record", exc_info=True)
 
 
 def _log_route(text: str, routed: Routed | Clarify) -> None:
@@ -320,6 +388,175 @@ def _tag_confirm(call: Call, registry: SuiteRegistry) -> str:
     )
 
 
+def _draft_from_decision(decision: Decision) -> PlanDraft | None:
+    cap = decision.capability
+    if cap not in ("locate", "connect", "compare", "pathfind"):
+        return None
+    target = "connect" if cap == "compare" else cap
+    args = decision.args
+    if cap in ("compare", "pathfind"):
+        a = str(args.get("from") or "").strip()
+        b = str(args.get("to") or "").strip()
+        if not a or not b:
+            return None
+        return PlanDraft(
+            target=target,  # type: ignore[arg-type]
+            subject=a,
+            secondary_subject=b,
+            language=decision.language,
+        )
+    subj = str(args.get("subject") or "").strip()
+    if not subj:
+        return None
+    rel_filter = args.get("relation_filter")
+    return PlanDraft(
+        target=target,  # type: ignore[arg-type]
+        subject=subj,
+        relation_filter=rel_filter if rel_filter in ("essential", "optional") else None,
+        language=decision.language,
+    )
+
+
+def _decide_with_understand(
+    state: SessionState,
+    text: str,
+    *,
+    runner: TurnRunner,
+    llm_client: LLMClient | None,
+    intent_llm_client: LLMClient | None,
+    registry: SuiteRegistry | None,
+    web: bool = False,
+) -> Routed | ChatReply | None:
+    available = (registry or default_suite_registry()).available
+    decision = understand(
+        text,
+        None,
+        state,
+        intent_llm_client or llm_client,
+        available,
+    )
+    _log_understand(text, decision)
+    if decision.language:
+        state.language = decision.language
+        set_language(decision.language)
+
+    if decision.intent == "command":
+        return replace(
+            _handle_command(state, text),
+            level=0,
+            understand_by=decision.by,
+        )
+    if decision.intent == "help":
+        if not web and uses_chat_phrasing(llm_client):
+            reply = _handle_line(state, text, runner=runner, llm_client=llm_client)
+            return replace(reply, level=0, understand_by=decision.by)
+        return replace(
+            _finish(state, text, what_can_do_text(web=web)),
+            level=0,
+            understand_by=decision.by,
+        )
+    if decision.intent == "about_ta":
+        return replace(_finish(state, text, ABOUT_TA), level=0, understand_by=decision.by)
+    if decision.intent == "smalltalk":
+        if not web and uses_chat_phrasing(llm_client) and not decision.args.get("bye"):
+            reply = _handle_line(state, text, runner=runner, llm_client=llm_client)
+            return replace(reply, level=0, understand_by=decision.by)
+        thanked = bool(decision.args.get("thanks")) or text.strip().casefold().startswith("thank")
+        msg = BYE_REPLY if decision.args.get("bye") else (THANKS_REPLY if thanked else GREETING)
+        return replace(_finish(state, text, msg), level=0, understand_by=decision.by)
+    if decision.intent == "refuse":
+        reason = decision.args.get("reason")
+        msg = (
+            CATALOGUE_REFUSE
+            if reason == "catalogue"
+            else ADVICE_REFUSE
+            if reason == "advice"
+            else SCOPE_REFUSE
+        )
+        return replace(_finish(state, text, msg), level=0, understand_by=decision.by)
+    if decision.intent == "clarify":
+        return replace(
+            _finish(state, text, decision.clarify or ROUTE_CLARIFY),
+            level=0,
+            understand_by=decision.by,
+            clarify_options=tuple(decision.clarify_options),
+        )
+    if decision.intent in ("pick", "show_suite", "chat", "recall", "followup", "chat_route"):
+        reply = _handle_line(state, text, runner=runner, llm_client=llm_client)
+        return replace(reply, level=decision.level, understand_by=decision.by)
+    if decision.intent == "confirm":
+        return None
+
+    if decision.intent == "have_want":
+        have = str(decision.args.get("have") or "").strip()
+        want = str(decision.args.get("want") or "").strip()
+        if have and not turn_cancelled():
+            write_skill(have)
+        current, _ = profile_titles()
+        if current and want:
+            draft = PlanDraft(
+                target="pathfind",
+                subject=current,
+                secondary_subject=want,
+                profile_intent="goal",
+                language=decision.language,
+            )
+            q = f"path from {current} to {want}"
+        elif want:
+            draft = PlanDraft(
+                target="connect",
+                subject=want,
+                profile_intent="goal",
+                language=decision.language,
+            )
+            q = want
+        else:
+            draft = None
+            q = text
+        preface = f"Noted that you already know **{have}**." if have else ""
+        reply = _handle_map(
+            state,
+            text,
+            runner=runner,
+            llm_client=llm_client,
+            question=q,
+            preface=preface,
+            preset_draft=draft,
+            plan_effort="low",
+        )
+        return replace(reply, level=decision.level, understand_by=decision.by)
+
+    cap = decision.capability
+    if cap in ("map", "discover", "roadmap", "successors", "predecessors", "tag"):
+        return Routed(
+            call=Call(capability=cap, input=decision.args),
+            by="keyword" if decision.by == "rule" else "model",
+            file=decision.file,
+            stage=decision.stage,
+        )
+
+    suite = decision.suites[0] if decision.suites and len(decision.suites) == 1 else None
+    preface = SALARY_NOTE if (suite == "bls" and decision.args.get("suite") == "bls") else ""
+    draft = _draft_from_decision(decision)
+    question = (
+        str(decision.args.get("subject") or "").strip()
+        if cap in ("locate", "connect") and decision.args.get("subject")
+        else text
+    )
+    reply = _handle_map(
+        state,
+        text,
+        runner=runner,
+        llm_client=llm_client,
+        question=question,
+        preface=preface,
+        suite=suite,
+        preset_draft=draft,
+        plan_effort="low" if decision.level == 2 else "none",
+    )
+    return replace(reply, level=decision.level, understand_by=decision.by)
+
+
 def _decide(
     state: SessionState,
     text: str,
@@ -328,7 +565,18 @@ def _decide(
     llm_client: LLMClient | None,
     registry: SuiteRegistry | None,
     intent_llm_client: LLMClient | None = None,
+    web: bool = False,
 ) -> Routed | ChatReply | None:
+    if understand_enabled():
+        return _decide_with_understand(
+            state,
+            text,
+            runner=runner,
+            llm_client=llm_client,
+            intent_llm_client=intent_llm_client,
+            registry=registry,
+            web=web,
+        )
     kind = route_line(text).kind
     if kind not in ("map", "advice"):
         return None
@@ -1741,6 +1989,14 @@ def _describe_bound(
     return _reply(state, message, source_note=source_note)
 
 
+def _runner_accepts(runner: TurnRunner, name: str) -> bool:
+    try:
+        params = inspect.signature(runner).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
 def _handle_map(
     state: SessionState,
     text: str,
@@ -1750,6 +2006,8 @@ def _handle_map(
     question: str | None = None,
     preface: str = "",
     suite: str | None = None,
+    preset_draft: PlanDraft | None = None,
+    plan_effort: str = "none",
 ) -> ChatReply:
     """``question`` replaces ``text`` for the search when code already rewrote it.
 
@@ -1800,11 +2058,14 @@ def _handle_map(
     if pair is None and bound_nodes and is_describe_followup(text, bound_nodes):
         return _describe_bound(state, text, llm_client=llm_client)
     question = pair or text
-    outcome = (
-        runner(question, bound_node=bound, bound_nodes=bound_nodes, suite=suite)
-        if suite
-        else runner(question, bound_node=bound, bound_nodes=bound_nodes)
-    )
+    extra_kw: dict[str, Any] = {}
+    if suite:
+        extra_kw["suite"] = suite
+    if preset_draft is not None and _runner_accepts(runner, "preset_draft"):
+        extra_kw["preset_draft"] = preset_draft
+    if plan_effort != "none" and _runner_accepts(runner, "plan_effort"):
+        extra_kw["plan_effort"] = plan_effort
+    outcome = runner(question, bound_node=bound, bound_nodes=bound_nodes, **extra_kw)
     # The sentence around the titles decides; the planner can mistake a quoted
     # Swedish or Spanish title for the user's language.
     spoken = frame_language(text) or normalize_language(

@@ -261,6 +261,8 @@ def _handle_line_core(
         if on_capability is not None:
             on_capability()
         try:
+            if web:
+                how["web"] = True
             reply = run_call(call, registry or default_suite_registry(), **how)
         except TurnCancelled:
             return _reply(state, STOPPED)

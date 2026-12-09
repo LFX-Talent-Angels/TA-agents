@@ -145,13 +145,17 @@ def write_xlsx(data: Json, path: Path | BytesIO) -> None:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font
 
+    from talent_angels.tagging.writers.xlsx import _write_cell
+
     book = Workbook()
     book.remove(book.active)  # type: ignore[arg-type]
     for title, (header, rows) in _tables(data).items():
         sheet = book.create_sheet(title)
         sheet.append(header)
-        for row in rows:
-            sheet.append(row)
+        for r, row in enumerate(rows, 2):
+            for c, value in enumerate(row, 1):
+                # Items come from the user's file: "=..." must stay text, not run as a formula.
+                _write_cell(sheet.cell(r, c), value)
         for cell in sheet[1]:
             cell.font = Font(bold=True)
         for col, head in enumerate(header, 1):

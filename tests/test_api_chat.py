@@ -384,8 +384,8 @@ def test_web_text_hides_node_ids_and_terminal_wording() -> None:
     )
     assert web_text(text) == (
         "5 nodes, 4 edges in 1 taxonomy\n"
-        "- onet: several matches: Web Developers; Programmers\n"
-        "- sfia several matches, bls no clear match\n"
+        "- O*NET: several matches: Web Developers; Programmers\n"
+        "- SFIA several matches, BLS no clear match\n"
         "Say “map Python 2 levels”, or attach a file with the paperclip."
     )
 
@@ -394,3 +394,25 @@ def test_web_text_keeps_lines_that_only_mention_a_file() -> None:
     text = "warning: /esco/x skipped, see README.md\n- error: /tmp/upload.csv"
     assert web_text(text) == text
     assert web_text("(Chef = esco:occupation:1.2).") == "(Chef)."
+
+
+def test_web_names_both_sources_of_an_order() -> None:
+    from talent_angels.api.chat import web_text
+
+    assert web_text('What comes after "SQL" (learn-order-v1):\nesco: ok') == (
+        'What comes after "SQL", stated links plus the Talent Angels rule (learn-order-v1):\n'
+        "ESCO: ok"
+    )
+
+
+def test_web_text_drops_picker_hints_and_names_taxonomies() -> None:
+    text = (
+        "BLS\n1. Cooks\n2. Chefs\n\nI won't pick for you — reply with 1–2.\n"
+        "You can pick one title from each list in one reply, e.g. 1 4.\n"
+        "No elegiré por ti: responde con 7.\n"
+        "esco ok, onet: none; see esco:skill:1 and http://x/esco/y"
+    )
+    out = web_text(text)
+    assert "pick for you" not in out and "reply" not in out and "elegiré" not in out
+    assert "ESCO ok, O*NET: none" in out
+    assert "esco:skill:1" in out and "x/esco/y" in out

@@ -20,7 +20,14 @@ from talent_angels.runlog import StageUsage
 #: Stage names of phrasing calls made *after* a turn's record is built (TUI).
 PHRASING_STAGES = frozenset({"phrase", "synthesize"})
 
-_SINK: ContextVar[list[StageUsage] | None] = ContextVar("llm_stage_sink", default=None)
+
+class _Stages(list[StageUsage]):
+    """The calls of one context, and whether a model's phrasing was thrown away for the template."""
+
+    phrasing_rejected = False
+
+
+_SINK: ContextVar[_Stages | None] = ContextVar("llm_stage_sink", default=None)
 _OBSERVERS_LOCK = threading.Lock()
 _OBSERVERS: list[Callable[[StageUsage], None]] = []
 
@@ -39,18 +46,25 @@ def observe_stages(callback: Callable[[StageUsage], None]) -> Iterator[None]:
 
 
 @contextmanager
-def collect_stages() -> Iterator[list[StageUsage]]:
+def collect_stages() -> Iterator[_Stages]:
     """Collect every metered call made in this context (and copies of it).
 
     Lets an edge account for calls that happen outside ``run_turn`` — the
     TUI's phrasing — so the run-log's token and cost totals are complete.
     """
-    sink: list[StageUsage] = []
+    sink = _Stages()
     token = _SINK.set(sink)
     try:
         yield sink
     finally:
         _SINK.reset(token)
+
+
+def mark_phrasing_rejected() -> None:
+    """The model's wording failed a check and the fixed template answers: say so to the edge."""
+    sink = _SINK.get()
+    if sink is not None:
+        sink.phrasing_rejected = True
 
 
 def _accepts_effort(complete_fn: Callable[..., object]) -> bool:

@@ -444,11 +444,47 @@ def _guarded(name: str, fn: Callable[[], list[str]]) -> str:
         return f"/{name} failed ({type(exc).__name__}); the details are in the log."
 
 
+def web_echo(call: Call, *, by: str, file: str | None = None) -> str:
+    """`echo` for the browser: what was done, in words, with no flags or policy names."""
+    inp, name = call.input, call.capability
+    if file is not None:
+        done = f"Mapped the list in {Path(file).name}." if name == "discover" else None
+    elif name == "map" and inp.get("route_from"):
+        done = f"Mapped the route from {inp['route_from']} to {inp.get('route_to')}."
+    elif name == "map":
+        done = f"Mapped {inp.get('start')}."
+    elif name == "discover":
+        items = inp.get("items") or []
+        names = [str(it["item"]) for it in items if isinstance(it, dict) and "item" in it]
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        done = f"Mapped {len(items)} items: {', '.join(names[:3])}{more}."
+    elif name == "roadmap":
+        done = f"Worked out what to learn from {inp.get('from')} to {inp.get('to')}."
+    elif name in ("successors", "predecessors"):
+        side = "after" if name == "successors" else "before"
+        done = f"Looked up what comes {side} {inp.get('skill')}."
+    elif name == "tag":
+        done = f"Tagged {inp.get('path')}."
+        if inp.get("no_llm") is False:
+            done += " This used your model; the cost is in the summary."
+    else:
+        done = None
+    line = done or f"Ran {name}."
+    if by == "model":
+        line += " Your model chose this; it wrote none of the result."
+    return line
+
+
 def run_call(
-    call: Call, registry: SuiteRegistry, *, by: str = "keyword", file: str | None = None
+    call: Call,
+    registry: SuiteRegistry,
+    *,
+    by: str = "keyword",
+    file: str | None = None,
+    web: bool = False,
 ) -> str:
     """Say what runs, run it deterministically, summarise in code, save call.json."""
-    head = echo(call, by=by, file=file)
+    head = (web_echo if web else echo)(call, by=by, file=file)
     return head + "\n" + _guarded(call.capability, lambda: _run_call(call, registry, by, file))
 
 

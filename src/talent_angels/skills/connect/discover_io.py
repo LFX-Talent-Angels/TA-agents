@@ -7,14 +7,35 @@ order of the rows in the file never reaches the output.
 from __future__ import annotations
 
 import csv
+import io
 import json
+import tempfile
+import zipfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 MAX_ITEMS = 100
+MAX_LIST_BYTES = 10 * 1024 * 1024
 ITEM_KINDS = ("role", "occupation", "task", "skill")  # recorded, never used to filter
+SUPPORTED_SUFFIXES = (".txt", ".csv", ".xlsx", ".xlsm", ".json")
+# A one-column file often has a heading; it is not one of the items.
+_ONE_COLUMN_HEADINGS = frozenset(
+    {
+        "description",
+        "text",
+        "items",
+        "skill",
+        "skills",
+        "name",
+        "names",
+        "title",
+        "titles",
+        "learning outcome",
+        "learning outcomes",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -75,38 +96,173 @@ def _table_rows(table: Sequence[Sequence[object]]) -> list[dict[str, Any]]:
         return []
     head = [c.casefold() for c in cells[0]]
     if "item" not in head:
-        return [{"item": row[0]} for row in cells if row]
+        if head and head[0] in _ONE_COLUMN_HEADINGS and not any(head[1:]):
+            cells = cells[1:]
+        return [{"item": row[0] if row else ""} for row in cells]
     col = {name: head.index(name) for name in ("item", "kind", "related_to") if name in head}
     return [{name: row[i] if i < len(row) else "" for name, i in col.items()} for row in cells[1:]]
 
 
+def _decode_bytes(data: bytes, *, allow_cp1252: bool = False) -> str:
+    if b"\x00" in data:
+        raise ValueError("This file is not plain text.")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        if allow_cp1252:
+            return data.decode("cp1252")
+        raise ValueError("This file is not valid UTF-8.") from exc
+
+
+def _csv_table(text: str) -> list[list[str]]:
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    # Excel in semicolon locales writes `item;kind;related_to`, and some exports use tabs.
+    delim = next((d for d in (";", "\t") if d in first and "," not in first), ",")
+    return list(csv.reader(io.StringIO(text, newline=""), delimiter=delim))
+
+
+def _xlsx_table(data: bytes) -> list[tuple[object, ...]]:
+    from openpyxl import load_workbook
+
+    try:
+        book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except (zipfile.BadZipFile, OSError, ValueError, KeyError) as exc:
+        raise ValueError("This Excel workbook could not be read.") from exc
+    try:
+        if not book.worksheets:
+            return []
+        return list(book.worksheets[0].iter_rows(values_only=True))
+    finally:
+        book.close()
+
+
+def _json_value(data: bytes) -> Any:
+    text = _decode_bytes(data)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"This JSON file could not be read: {exc.msg}.") from exc
+
+
+def _rows_from_bytes(suffix: str, data: bytes) -> list[dict[str, Any]]:
+    if suffix == ".txt":
+        return [{"item": line} for line in _decode_bytes(data, allow_cp1252=True).splitlines()]
+    if suffix == ".csv":
+        return _table_rows(_csv_table(_decode_bytes(data, allow_cp1252=True)))
+    if suffix in (".xlsx", ".xlsm"):
+        return _table_rows(_xlsx_table(data))
+    if suffix == ".json":
+        parsed = _json_value(data)
+        if not isinstance(parsed, list) or not all(isinstance(d, str | dict) for d in parsed):
+            raise ValueError("a .json input must be a list of strings or of objects")
+        return [
+            {"item": d}
+            if isinstance(d, str)
+            else {str(k).strip().casefold(): v for k, v in d.items()}
+            for d in parsed
+        ]
+    raise ValueError(f"unsupported input {suffix!r}; use .txt, .csv, .xlsx or .json")
+
+
+def read_items_bytes(filename: str, data: bytes) -> tuple[list[Item], list[str]]:
+    """Read discovery items directly from uploaded bytes using the shared list parser."""
+    if len(data) > MAX_LIST_BYTES:
+        raise ValueError("The file is larger than 10 MB.")
+    suffix = Path(filename).suffix.casefold()
+    return build_items(_rows_from_bytes(suffix, data))
+
+
+def _taggable(suffix: str, data: bytes) -> bool:
+    """Whether one of the tagging readers claims this file (they read paths, so write it out)."""
+    from talent_angels.tagging.readers import READERS
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"input{suffix}"
+        path.write_bytes(data)
+        return any(reader.can_read(path) for reader in READERS)
+
+
+def _table_attachment(name: str, rows: int) -> dict[str, Any]:
+    return {
+        "filename": name,
+        "kind": "table",
+        "rows": rows,
+        "has_related_to": False,
+        "items": [],
+        "notes": [],
+    }
+
+
+def inspect_attachment(filename: str, data: bytes) -> dict[str, Any]:
+    """What an attached file is: a `list` to map (with its items) or a `table` to tag.
+
+    A file is a list when it has an `item` column, one column, or (JSON) is an array of
+    strings or `{item, …}` objects. Anything else is a table only if a tagging reader
+    claims it; otherwise it is refused with what to fix, never half-read as a list.
+    """
+    if len(data) > MAX_LIST_BYTES:
+        raise ValueError("The file is larger than 10 MB.")
+    name = Path(filename).name
+    suffix = Path(name).suffix.casefold()
+    if suffix not in SUPPORTED_SUFFIXES:
+        raise ValueError("Upload a .txt, .csv, .xlsx or .json file.")
+
+    if suffix in (".csv", ".xlsx", ".xlsm"):
+        table = (
+            _csv_table(_decode_bytes(data, allow_cp1252=True))
+            if suffix == ".csv"
+            else _xlsx_table(data)
+        )
+        rows = [["" if c is None else str(c).strip() for c in r] for r in table]
+        rows = [r for r in rows if any(r)]
+        if not rows:
+            raise ValueError("There is nothing in this file.")
+        columns = {i for r in rows for i, cell in enumerate(r) if cell}
+        if "item" not in [c.casefold() for c in rows[0]] and len(columns) > 1:
+            if len(rows) > 1 and _taggable(suffix, data):
+                return _table_attachment(name, len(rows) - 1)
+            raise ValueError(
+                "This table has several columns. Name one 'item' to map it, "
+                "or 'description' to tag it."
+            )
+    elif suffix == ".json":
+        parsed = _json_value(data)
+        if _taggable(suffix, data):
+            return _table_attachment(name, len(parsed) if isinstance(parsed, list) else 1)
+        if not isinstance(parsed, list) or not all(
+            isinstance(d, str) or (isinstance(d, dict) and "item" in {str(k).casefold() for k in d})
+            for d in parsed
+        ):
+            raise ValueError('A .json list must hold strings or objects with an "item" key.')
+
+    items, notes = read_items_bytes(name, data)
+    if not items:
+        raise ValueError("There is nothing in this file.")
+    return {
+        "filename": name,
+        "kind": "list",
+        "rows": len(items),
+        "has_related_to": any(i.related_to for i in items),
+        "items": [
+            {"item": i.text, "kind": i.kind, "related_to": list(i.related_to)} for i in items
+        ],
+        "notes": notes,
+    }
+
+
 def read_items(path: str | Path) -> tuple[list[Item], list[str]]:
     path = Path(path)
-    suffix = path.suffix.casefold()
-    rows: list[dict[str, Any]]
-    if suffix == ".txt":
-        rows = [{"item": line} for line in path.read_text(encoding="utf-8-sig").splitlines()]
-    elif suffix == ".csv":
-        with path.open(newline="", encoding="utf-8-sig") as handle:
-            rows = _table_rows(list(csv.reader(handle)))
-    elif suffix in (".xlsx", ".xlsm"):
-        from openpyxl import load_workbook
-
-        book = load_workbook(path, read_only=True, data_only=True)
-        try:
-            rows = _table_rows(list(book.worksheets[0].iter_rows(values_only=True)))
-        finally:
-            book.close()
-    elif suffix == ".json":
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-        if not isinstance(data, list):
-            raise ValueError("a .json input must be a list of strings or of objects")
-        if not all(isinstance(d, str | dict) for d in data):
-            raise ValueError("a .json input must be a list of strings or of objects")
-        rows = [{"item": d} if isinstance(d, str) else d for d in data]
-    else:
-        raise ValueError(f"unsupported input {path.suffix!r}; use .txt, .csv, .xlsx or .json")
-    return build_items(rows)
+    return read_items_bytes(path.name, path.read_bytes())
 
 
-__all__ = ["ITEM_KINDS", "MAX_ITEMS", "Item", "build_items", "read_items"]
+__all__ = [
+    "ITEM_KINDS",
+    "MAX_ITEMS",
+    "MAX_LIST_BYTES",
+    "SUPPORTED_SUFFIXES",
+    "Item",
+    "build_items",
+    "inspect_attachment",
+    "read_items",
+    "read_items_bytes",
+]

@@ -23,7 +23,7 @@ from talent_angels.memory.episodes import episodes_db_path
 from talent_angels.memory.erase import erase_all
 from talent_angels.memory.paths import bind_user, current_user, user_home, users_root
 from talent_angels.memory.profile import _card_line, _rewrite, read_user_profile
-from talent_angels.session.store import sessions_dir
+from talent_angels.session.store import session_exists, sessions_dir, validate_session_key
 from talent_angels.tagging.projects import erase_owner as erase_projects
 
 META = "profile.json"
@@ -101,6 +101,15 @@ def _count_turns() -> int:
         return 0
 
 
+#: A name the app gives a conversation that began with an attached file, which never passes
+#: through chat and so has no first line to be named after.
+_TITLE = "title.txt"
+
+
+class SessionTitle(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
 def _sessions() -> list[SessionInfo]:
     root = sessions_dir()
     found: list[SessionInfo] = []
@@ -121,10 +130,14 @@ def _sessions() -> list[SessionInfo]:
                     break
         except (OSError, ValueError):
             continue
+        titled = folder / _TITLE
+        title = (titled.read_text("utf-8").strip() if titled.is_file() else "") or first.strip()
+        if not title:  # nothing was said here (a stopped first turn, a page opened and left)
+            continue
         found.append(
             SessionInfo(
                 id=folder.name,
-                title=(first.strip()[:80] or "New conversation"),
+                title=title[:80],
                 updated_at=str(info.get("updated_at", "")),
             )
         )
@@ -219,3 +232,16 @@ def add_profile_routes(app: FastAPI) -> None:
         _local_only()
         _me()
         return _sessions()
+
+    @app.put("/v1/sessions/{session_id}/title")
+    def name_session(session_id: str, body: SessionTitle) -> dict[str, str]:
+        _local_only()
+        _me()
+        try:
+            validate_session_key(session_id)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="No such conversation.") from None
+        if not session_exists(session_id):
+            raise HTTPException(status_code=404, detail="No such conversation.")
+        (sessions_dir() / session_id / _TITLE).write_text(body.title.strip() + "\n", "utf-8")
+        return {"title": body.title.strip()}

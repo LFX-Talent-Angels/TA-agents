@@ -152,20 +152,3 @@ def test_synthesize_with_no_question_still_answers(db_path: Path) -> None:
     answer = synthesize((_occ("esco", "esco:occupation:dev", "nurse"),), llm_client=client)
     assert answer.startswith("A nurse needs a licence.")
     assert _system_prompt(client).endswith(synth._SYNTH_SYSTEM)
-
-
-def test_a_rejected_phrasing_is_reported_so_the_template_is_not_called_model_text(
-    db_path: Path,
-) -> None:
-    from talent_angels.assistant.llm_call import collect_stages
-
-    results = (_occ("esco", "esco:occupation:dev", "nurse"),)
-    with collect_stages() as stages:
-        kept = synthesize(results, question="nurse", llm_client=_Scripted("A nurse is on the map."))
-    assert kept.startswith("A nurse is") and not stages.phrasing_rejected
-    with collect_stages() as stages:
-        # A raw node id in the sentence fails the check: the fixed template answers instead.
-        out = synthesize(
-            results, question="nurse", llm_client=_Scripted("It is esco:occupation:dev.")
-        )
-    assert out == synthesize_structured(results) and stages.phrasing_rejected

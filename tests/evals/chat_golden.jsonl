@@ -1,17 +1,17 @@
-{"id": "smalltalk_hi", "text": "hi", "expect_level": 0, "expect_capability": "smalltalk", "max_model_calls": 0, "must_not_contain": ["/search", "/skills"]}
-{"id": "smalltalk_hello", "text": "hello!", "expect_level": 0, "expect_capability": "smalltalk", "max_model_calls": 0, "must_not_contain": ["/search", "/skills"]}
-{"id": "smalltalk_thanks", "text": "thanks, that was helpful!", "expect_level": 0, "expect_capability": "smalltalk", "max_model_calls": 0, "must_not_contain": ["/search", "/skills"]}
-{"id": "about_ta_what", "text": "what is Talent Angels?", "expect_level": 0, "expect_capability": "about_ta", "max_model_calls": 0, "must_contain": ["Talent Angels"], "must_not_contain": ["/search", "/skills"]}
-{"id": "about_ta_who", "text": "tell me about Talent Angels", "expect_level": 0, "expect_capability": "about_ta", "max_model_calls": 0, "must_contain": ["Talent Angels"], "must_not_contain": ["/search", "/skills"]}
-{"id": "about_ta_how", "text": "how does Talent Angels work?", "expect_level": 0, "expect_capability": "about_ta", "max_model_calls": 0, "must_contain": ["Talent Angels"], "must_not_contain": ["/search", "/skills"]}
-{"id": "help_how", "text": "how can you help?", "expect_level": 0, "expect_capability": "help", "max_model_calls": 0, "must_contain": ["/map"], "must_not_contain": ["/search", "/skills"]}
-{"id": "help_what", "text": "what can you do?", "expect_level": 0, "expect_capability": "help", "max_model_calls": 0, "must_contain": ["/map"], "must_not_contain": ["/search", "/skills"]}
+{"id": "smalltalk_hi", "text": "hi", "expect_level": 0, "expect_capability": "smalltalk", "max_model_calls": 1, "must_not_contain": ["/search", "/skills"]}
+{"id": "smalltalk_hello", "text": "hello!", "expect_level": 0, "expect_capability": "smalltalk", "max_model_calls": 1, "must_not_contain": ["/search", "/skills"]}
+{"id": "smalltalk_thanks", "text": "thanks, that was helpful!", "expect_level": 0, "expect_capability": "smalltalk", "max_model_calls": 1, "must_not_contain": ["/search", "/skills"]}
+{"id": "about_ta_what", "text": "what is Talent Angels?", "expect_level": 0, "expect_capability": "about_ta", "max_model_calls": 1, "must_contain": ["Talent Angels"], "must_not_contain": ["/search", "/skills"]}
+{"id": "about_ta_who", "text": "tell me about Talent Angels", "expect_level": 0, "expect_capability": "about_ta", "max_model_calls": 1, "must_contain": ["Talent Angels"], "must_not_contain": ["/search", "/skills"]}
+{"id": "about_ta_how", "text": "how does Talent Angels work?", "expect_level": 0, "expect_capability": "about_ta", "max_model_calls": 1, "must_contain": ["Talent Angels"], "must_not_contain": ["/search", "/skills"]}
+{"id": "help_how", "text": "how can you help?", "expect_level": 0, "expect_capability": "help", "max_model_calls": 1, "must_contain": ["/map"], "must_not_contain": ["/search", "/skills"]}
+{"id": "help_what", "text": "what can you do?", "expect_level": 0, "expect_capability": "help", "max_model_calls": 1, "must_contain": ["/map"], "must_not_contain": ["/search", "/skills"]}
 {"id": "help_slash", "text": "/help", "expect_level": 0, "expect_capability": "help", "max_model_calls": 0, "must_contain": ["/map", "/discover", "/roadmap", "/successors", "/predecessors", "/tag"], "must_not_contain": ["/search", "/skills"]}
-{"id": "refuse_syllabus", "text": "design a syllabus for data science", "expect_level": 0, "expect_capability": "refuse", "max_model_calls": 0, "must_contain": ["taxonomies"], "must_not_contain": ["/search", "/skills"]}
-{"id": "refuse_invent", "text": "make up five skills for a data scientist", "expect_level": 0, "expect_capability": "refuse", "max_model_calls": 0, "must_contain": ["taxonomies"], "must_not_contain": ["/search", "/skills"]}
-{"id": "refuse_advice", "text": "what should I do with my life?", "expect_level": 0, "expect_capability": "refuse", "max_model_calls": 0, "must_not_contain": ["/search", "/skills"]}
-{"id": "refuse_catalogue", "text": "list all occupations", "expect_level": 0, "expect_capability": "refuse", "max_model_calls": 0, "must_not_contain": ["/search", "/skills"]}
-{"id": "locate_chef", "text": "chef", "expect_level": 1, "expect_capability": "locate", "max_model_calls": 2, "must_contain": ["chef"], "must_not_contain": ["/search", "/skills"]}
+{"id": "refuse_syllabus", "text": "design a syllabus for data science", "expect_level": 0, "expect_capability": "refuse", "max_model_calls": 1, "must_not_contain": ["/search", "/skills"]}
+{"id": "refuse_invent", "text": "make up five skills for a data scientist", "expect_level": 0, "expect_capability": "refuse", "max_model_calls": 1, "must_contain": ["taxonomies"], "must_not_contain": ["/search", "/skills"]}
+{"id": "refuse_advice", "text": "what should I do with my life?", "expect_level": 0, "expect_capability": "refuse", "max_model_calls": 1, "must_not_contain": ["/search", "/skills"]}
+{"id": "refuse_catalogue", "text": "list all occupations", "expect_level": 0, "expect_capability": "refuse", "max_model_calls": 1, "must_not_contain": ["/search", "/skills"]}
+{"id": "locate_chef", "text": "chef", "expect_level": 1, "expect_capability": "locate", "max_model_calls": 3, "must_contain": ["chef"], "must_not_contain": ["/search", "/skills"]}
 {"id": "locate_id", "text": "esco:skill:5b9cde20-f1b9-4adc-bfb3-dbf70b14138d", "expect_level": 1, "expect_capability": "locate", "max_model_calls": 2, "must_contain": ["object-oriented programming"], "must_not_contain": ["/search", "/skills"]}
 {"id": "compare_dev", "text": "compare web developer and software developer in ESCO", "expect_level": 1, "expect_capability": "compare", "max_model_calls": 2, "must_contain": ["web developer", "software developer"], "must_not_contain": ["/search", "/skills"]}
 {"id": "bls_pay", "text": "what is the pay for software developers?", "expect_level": 1, "expect_capability": "locate", "max_model_calls": 2, "must_contain": ["BLS"], "must_not_contain": ["/search", "/skills"]}

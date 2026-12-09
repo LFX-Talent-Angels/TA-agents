@@ -469,10 +469,7 @@ def web_echo(call: Call, *, by: str, file: str | None = None) -> str:
             done += " This used your model; the cost is in the summary."
     else:
         done = None
-    line = done or f"Ran {name}."
-    if by == "model":
-        line += " Your model chose this; it wrote none of the result."
-    return line
+    return done or f"Ran {name}."
 
 
 def run_call(

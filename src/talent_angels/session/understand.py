@@ -30,7 +30,7 @@ from talent_angels.memory.plan_cache import get_plan, plan_key, set_plan
 from talent_angels.memory.profile import profile_titles
 from talent_angels.runlog import StageUsage
 from talent_angels.session.advice import advice_plan
-from talent_angels.session.commands import UnknownCommand, parse_command
+from talent_angels.session.commands import UnknownCommand, parse_command, sanitize_slash_commands
 from talent_angels.session.copy import (
     ROUTE_CLARIFY,
     SALARY_REFUSE,
@@ -186,7 +186,8 @@ Classify the user's message and reply with ONLY one strict JSON object:
   "args": { ... },
   "clarify": "<one short question>" | null,
   "clarify_options": ["<up to 4 short follow-up replies>"],
-  "language": "<two-letter code like en, es, sv>"
+  "language": "<two-letter code like en, es, sv>",
+  "reply": "<the reply to show, only for smalltalk, about_ta, help and refuse; else null>"
 }
 
 Allowed intents & capabilities:
@@ -211,12 +212,39 @@ Allowed intents & capabilities:
 - Level 2 (multi-step planning):
   - intent="connect_items", capability="discover": 2+ named items ("what connects SQL and Python?")
     -> args {"items": [{"item": "SQL"}, {"item": "Python"}]}
-  - intent="have_want", capability="roadmap": "I know/have X and want Y"
+  - intent="have_want", capability="roadmap": "I know/have X and want Y" where X is a SKILL
     -> args {"have": "<X>", "want": "<Y>"}
+  - A person who names the job they do now AND the job they want ("I am a nurse and want to
+    become a midwife", "I work as X, I want to be Y", "from X to Y", "how do I become Y from X")
+    is asking for a path. Answer it with the same level, capability and args as the plain
+    "path from <current job> to <wanted job>" question, and no intent. It is not have_want.
+    Only a skill they know is have_want.
   - non-English occupation/skill questions -> translate subject to English (unless JobTech is
     named) and set "language".
 - Level 3 (big job requiring confirmation):
   - capability="tag": args {"path": "<path>"}
+
+For smalltalk, about_ta, help and refuse you also write "reply": one to three short sentences in
+the user's own language. Say only what the FACT SHEET below says about Talent Angels. Never state
+a job, skill, wage or link (those come from the graph, not from you). Never name a command that is
+not in the fact sheet. No emoji. smalltalk: answer warmly, then invite a job title or skill.
+help: say what it can do in a sentence or two and name two or three of the commands.
+refuse: say what it does not do and offer one thing it can do instead. If the question is about
+anything the fact sheet does not cover (price, data storage or privacy, who built or runs it,
+hosting, licences), say plainly that you do not have that information here; never guess and never
+make any claim about privacy or data handling.
+
+FACT SHEET
+- Talent Angels is one engine over five job and skill taxonomies: ESCO, O*NET, SFIA (skills only),
+  BLS and Sweden JobTech. Every occupation, skill, pay figure and route is cited from those graphs,
+  never guessed.
+- It can: look up a job or skill in every taxonomy; compare two jobs; list the skills of a job;
+  show what comes before or after a skill; give the learning order and skill gap between two jobs;
+  map what surrounds a skill; check a list of market needs and how they connect; tag a spreadsheet
+  of learning outcomes against the taxonomies.
+- It does not: write courses, syllabi or learning outcomes; give personal career advice; invent or
+  guess skills; list every occupation; set the taxonomy data aside.
+- Commands: /map, /roadmap, /successors, /predecessors, /discover, /tag, /help.
 
 Rules:
 1. Never invent slash commands (no /search, /skills).
@@ -237,6 +265,8 @@ class Decision(BaseModel):
     file: str | None = None
     suites: list[str] | None = None
     language: str | None = None
+    #: The model's own wording for smalltalk, about_ta, help and refuse.
+    reply: str | None = None
     stage: StageUsage | None = None
 
 
@@ -257,6 +287,15 @@ def _clean_items(raw_items: Any) -> list[dict[str, str]]:
         ):
             out.append({"item": entry["item"].strip()})
     return out
+
+
+_UNSAFE_REPLY = re.compile(r"\b(?:esco|onet|sfia|bls|jobtech):[\w-]")
+
+
+def _safe_reply(text: str) -> str | None:
+    """The model's wording, or None when it names a node id or a command that does not exist."""
+    out = sanitize_slash_commands(text.strip())
+    return None if not out or _UNSAFE_REPLY.search(out) else out
 
 
 def _validate_model_decision(
@@ -289,6 +328,7 @@ def _validate_model_decision(
         )
 
     if intent in {"smalltalk", "about_ta", "help", "refuse"}:
+        reply = raw.get("reply")
         return Decision(
             level=0,
             intent=intent,
@@ -296,6 +336,7 @@ def _validate_model_decision(
             args=args,
             by="model",
             language=lang_str,
+            reply=_safe_reply(reply) if isinstance(reply, str) else None,
             stage=stage,
         )
 
@@ -581,6 +622,18 @@ def _rule_new_intents(text: str, available: Sequence[str]) -> Decision | None:
     return None
 
 
+#: Requests that carry their own subject, so an open picker is not what they answer.
+_SELF_CONTAINED = frozenset(
+    {"successors", "predecessors", "roadmap", "map", "discover", "tag", "pathfind", "compare"}
+)
+
+
+def _explicit_request(text: str, available: Sequence[str]) -> bool:
+    """True for "what comes after X", "map X", "path from A to B"...: not a reply to a picker."""
+    kw = _keyword(text, available)
+    return isinstance(kw, Routed) and kw.call.capability in _SELF_CONTAINED
+
+
 def _bare_title_rule(text: str, available: Sequence[str]) -> Decision | None:
     """Short bare occupation/skill title (e.g. ``chef``, ``nurse``) -> rule locate."""
     if any(ch in text for ch in ("?", ",", ";", "/", "—", ":")):
@@ -647,6 +700,72 @@ def _stub_fallback(text: str, available: Sequence[str]) -> Decision:
     )
 
 
+def _ask_model(
+    text: str,
+    available: Sequence[str],
+    llm_client: LLMClient,
+    *,
+    fallback: Decision | None,
+    kw: Routed | Clarify | None,
+) -> Decision:
+    """One model call decides the intent. When the call fails, ``fallback`` (the rules'
+    answer) is used if there is one, so a greeting never turns into "I couldn't tell"."""
+    key = plan_key(
+        text,
+        f"understand:{','.join(available)}",
+        prompt=UNDERSTAND_SYSTEM,
+        model=str(getattr(llm_client, "model", "")),
+    )
+    cached = get_plan(key)
+    stage: StageUsage | None = None
+    if cached is not None:
+        try:
+            raw = json.loads(cached)
+            if isinstance(raw, dict):
+                return _validate_model_decision(raw, text=text, available=available, stage=None)
+        except ValueError:
+            pass
+
+    try:
+        result, stage = measure_complete(
+            llm_client,
+            [
+                Message(role="system", content=UNDERSTAND_SYSTEM),
+                Message(
+                    role="user",
+                    content=f"Available taxonomies: {', '.join(available) or 'none'}\n"
+                    f"Message: {json.dumps(text, ensure_ascii=False)}",
+                ),
+            ],
+            stage="understand",
+            effort="none",
+        )
+        raw = json_object(result.text)
+    except (LLMError, ValueError):
+        return fallback or Decision(
+            level=0,
+            intent="clarify",
+            clarify=kw.text if isinstance(kw, Clarify) else ROUTE_CLARIFY,
+            by="model",
+            stage=stage,
+        )
+
+    if isinstance(raw, dict):
+        set_plan(key, json.dumps(raw, sort_keys=True))
+        dec = _validate_model_decision(raw, text=text, available=available, stage=stage)
+        if dec.intent == "clarify" and isinstance(kw, Clarify) and dec.clarify == ROUTE_CLARIFY:
+            return dec.model_copy(update={"clarify": kw.text})
+        return dec
+
+    return fallback or Decision(
+        level=0,
+        intent="clarify",
+        clarify=kw.text if isinstance(kw, Clarify) else ROUTE_CLARIFY,
+        by="model",
+        stage=stage,
+    )
+
+
 def understand(
     text: str,
     attachments: Sequence[dict[str, Any]] | None,
@@ -689,28 +808,37 @@ def understand(
             by="rule",
         )
 
-    # 2. Level 0 rules (no model call)
+    # 2. Conversation (greetings, about, help, refusals). With a model configured, the model
+    #    decides and words these; the patterns below are only its fallback when the call fails,
+    #    and the whole answer when no model is set up.
+    def _via(rule_decision: Decision) -> Decision:
+        if llm_client is None or not uses_chat_phrasing(llm_client):
+            return rule_decision
+        return _ask_model(stripped, available, llm_client, fallback=rule_decision, kw=None)
+
     if out_of_scope(stripped):
-        return Decision(level=0, intent="refuse", args={"reason": "scope"}, by="rule")
+        return _via(Decision(level=0, intent="refuse", args={"reason": "scope"}, by="rule"))
 
     if _ABOUT_TA_RE.match(stripped):
-        return Decision(level=0, intent="about_ta", by="rule")
+        return _via(Decision(level=0, intent="about_ta", by="rule"))
 
     if _BYE_RE.match(stripped):
-        return Decision(level=0, intent="smalltalk", args={"bye": True}, by="rule")
+        return _via(Decision(level=0, intent="smalltalk", args={"bye": True}, by="rule"))
 
     rl = route_line(stripped)
     if rl.kind == "greet":
-        return Decision(
-            level=0,
-            intent="smalltalk",
-            args={"thanks": stripped.casefold().startswith("thank")},
-            by="rule",
+        return _via(
+            Decision(
+                level=0,
+                intent="smalltalk",
+                args={"thanks": stripped.casefold().startswith(("thank", "gracias", "tack"))},
+                by="rule",
+            )
         )
     if rl.kind == "help_plain":
-        return Decision(level=0, intent="help", by="rule")
+        return _via(Decision(level=0, intent="help", by="rule"))
     if rl.kind == "catalogue":
-        return Decision(level=0, intent="refuse", args={"reason": "catalogue"}, by="rule")
+        return _via(Decision(level=0, intent="refuse", args={"reason": "catalogue"}, by="rule"))
     if rl.kind == "pick":
         return Decision(
             level=0,
@@ -770,7 +898,7 @@ def understand(
                 args={"followup": True, "advice": True},
                 by="rule",
             )
-        return Decision(level=0, intent="refuse", args={"reason": "advice"}, by="rule")
+        return _via(Decision(level=0, intent="refuse", args={"reason": "advice"}, by="rule"))
 
     # Attachments waiting for an instruction
     if attachments:
@@ -842,6 +970,7 @@ def understand(
         (state.pending or state.areas)
         and not is_statement(stripped)
         and pair_followup(stripped, state.recent) is None
+        and not _explicit_request(stripped, available)
     ):
         return Decision(level=1, intent="followup", args={"followup": True}, by="rule")
     if state.bindings and is_describe_followup(stripped, state.bindings):
@@ -854,12 +983,14 @@ def understand(
     # Vague single-phrase clarify rules
     for rx, clarify_msg, options in _VAGUE_RULES:
         if rx.match(stripped):
-            return Decision(
-                level=0,
-                intent="clarify",
-                clarify=clarify_msg,
-                clarify_options=list(options),
-                by="rule",
+            return _via(
+                Decision(
+                    level=0,
+                    intent="clarify",
+                    clarify=clarify_msg,
+                    clarify_options=list(options),
+                    by="rule",
+                )
             )
 
     # 3. Existing keyword router (_keyword)
@@ -891,7 +1022,7 @@ def understand(
         return new_intent
 
     if bare := _bare_title_rule(stripped, available):
-        return bare
+        return _via(bare)
 
     # Check if text has a path that doesn't exist without a keyword cue
     found_paths, missing_paths = _paths(stripped)
@@ -907,58 +1038,4 @@ def understand(
     if not uses_chat_phrasing(llm_client):
         return _stub_fallback(stripped, available)
     assert llm_client is not None
-
-    key = plan_key(
-        stripped,
-        f"understand:{','.join(available)}",
-        prompt=UNDERSTAND_SYSTEM,
-        model=str(getattr(llm_client, "model", "")),
-    )
-    cached = get_plan(key)
-    stage: StageUsage | None = None
-    if cached is not None:
-        try:
-            raw = json.loads(cached)
-            if isinstance(raw, dict):
-                return _validate_model_decision(raw, text=stripped, available=available, stage=None)
-        except ValueError:
-            pass
-
-    try:
-        result, stage = measure_complete(
-            llm_client,
-            [
-                Message(role="system", content=UNDERSTAND_SYSTEM),
-                Message(
-                    role="user",
-                    content=f"Available taxonomies: {', '.join(available) or 'none'}\n"
-                    f"Message: {json.dumps(stripped, ensure_ascii=False)}",
-                ),
-            ],
-            stage="understand",
-            effort="none",
-        )
-        raw = json_object(result.text)
-    except (LLMError, ValueError):
-        return Decision(
-            level=0,
-            intent="clarify",
-            clarify=kw.text if isinstance(kw, Clarify) else ROUTE_CLARIFY,
-            by="model",
-            stage=stage,
-        )
-
-    if isinstance(raw, dict):
-        set_plan(key, json.dumps(raw, sort_keys=True))
-        dec = _validate_model_decision(raw, text=stripped, available=available, stage=stage)
-        if dec.intent == "clarify" and isinstance(kw, Clarify) and dec.clarify == ROUTE_CLARIFY:
-            return dec.model_copy(update={"clarify": kw.text})
-        return dec
-
-    return Decision(
-        level=0,
-        intent="clarify",
-        clarify=kw.text if isinstance(kw, Clarify) else ROUTE_CLARIFY,
-        by="model",
-        stage=stage,
-    )
+    return _ask_model(stripped, available, llm_client, fallback=None, kw=kw)

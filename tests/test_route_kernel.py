@@ -283,6 +283,4 @@ def test_web_replies_say_what_was_done_in_plain_words() -> None:
     call = Call(capability="discover", input={"items": [{"item": "SQL"}, {"item": "Python"}]})
     assert web_echo(call, by="keyword") == "Mapped 2 items: SQL, Python."
     call = Call(capability="successors", input={"skill": "SQL"})
-    assert web_echo(call, by="model") == (
-        "Looked up what comes after SQL. Your model chose this; it wrote none of the result."
-    )
+    assert web_echo(call, by="model") == "Looked up what comes after SQL."

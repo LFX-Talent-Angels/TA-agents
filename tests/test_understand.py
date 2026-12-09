@@ -225,6 +225,11 @@ def test_level_0_fixed_texts_and_from_talent_angels_label(
         for msg, expected_snippet in (
             ("hi", "Try a job title"),
             ("thanks!", "welcome"),
+            ("hey there", "Try a job title"),
+            ("Good morning team", "Try a job title"),
+            ("hola", "Prueba con un título"),
+            ("gracias", "De nada"),
+            ("hej", "Testa en yrkestitel"),
             ("bye", "Goodbye"),
             ("what is Talent Angels?", "five job and skill taxonomies"),
             ("how can you help?", "/map"),
@@ -376,3 +381,120 @@ def test_new_intents_connect_items_and_have_want_record_skill(
     assert profile_skills() == ["SQL"]
     assert any("Skills you know: SQL" in line for line in profile_facts())
     assert captured_questions == ["data science"]
+
+
+class _Scripted:
+    """A model that answers every understand call with one fixed text (or fails)."""
+
+    provider = "litellm"
+    model = "scripted"
+
+    def __init__(self, text: str | None) -> None:
+        self.text = text
+        self.calls = 0
+
+    def complete(self, messages: list[Message], **_kwargs: object) -> LLMResult:
+        del messages
+        self.calls += 1
+        if self.text is None:
+            from talent_angels.llm import LLMError
+
+            raise LLMError("down")
+        return LLMResult(text=self.text, model="scripted", provider="litellm")
+
+
+def _decide(text: str, client: object, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    from talent_angels.session.understand import understand
+
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path / "home"))
+    return understand(text, None, SessionState(session_id="t"), client, ["esco", "onet"])  # type: ignore[arg-type]
+
+
+def test_with_a_model_it_decides_and_words_a_greeting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _Scripted(
+        '{"level":0,"intent":"smalltalk","capability":null,"args":{},'
+        '"language":"es","reply":"¡Hola! Dime un empleo o una habilidad."}'
+    )
+    for text in ("hola", "good morning team", "ey que tal"):
+        d = _decide(text, client, monkeypatch, tmp_path)
+        assert (d.by, d.intent, d.level) == ("model", "smalltalk", 0)
+        assert d.reply == "¡Hola! Dime un empleo o una habilidad."
+    assert client.calls == 3
+
+
+def test_a_failed_model_call_falls_back_to_the_rule_not_to_i_couldnt_tell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    d = _decide("hello", _Scripted(None), monkeypatch, tmp_path)
+    assert (d.by, d.intent, d.reply) == ("rule", "smalltalk", None)
+    d = _decide("design a syllabus for data science", _Scripted(None), monkeypatch, tmp_path)
+    assert (d.intent, d.args.get("reason")) == ("refuse", "scope")
+
+
+def test_a_reply_that_names_an_id_or_an_unknown_command_is_cleaned_or_dropped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ids = '{"intent":"about_ta","reply":"Try esco:occupation:abc for that."}'
+    assert _decide("what is TA", _Scripted(ids), monkeypatch, tmp_path).reply is None
+    cmd = '{"intent":"help","reply":"Use /map or /search to explore."}'
+    reply = _decide("help me out", _Scripted(cmd), monkeypatch, tmp_path).reply
+    assert reply is not None and "/map" in reply and "/search" not in reply
+
+
+def test_the_web_shows_the_models_reply_for_a_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from talent_angels.api.app import create_app
+    from talent_angels.evals.chat import offline_stub_registry
+
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("TA_UNDERSTAND", "1")
+    client = _Scripted(
+        '{"level":0,"intent":"refuse","args":{"reason":"scope"},'
+        '"reply":"I don\'t write syllabi, but name a skill and I\'ll show what it links to."}'
+    )
+    app = create_app(registry=offline_stub_registry())
+    with TestClient(app) as http:
+        app.state.llm_client = client
+        body = http.post("/v1/chat", json={"text": "build me a 12 week syllabus"}).json()
+    assert body["text"].startswith("I don't write syllabi")
+    assert body["level"] == 0 and body["understand_by"] == "model"
+
+
+def test_an_open_picker_does_not_swallow_a_new_explicit_question(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from talent_angels.contracts import NodeRef
+    from talent_angels.session.models import PendingChoice
+    from talent_angels.session.understand import understand
+
+    monkeypatch.setenv("TA_AGENTS_HOME", str(tmp_path / "home"))
+    node = NodeRef(
+        id="esco:occupation:chef",
+        suite="esco",
+        source="esco",
+        source_id="chef",
+        kind="Occupation",
+        pref_label="chef",
+    )
+    state = SessionState(session_id="t", pending=[PendingChoice(number=1, node=node)])
+    available = ["esco", "onet"]
+    for text in ("what comes after marketing principles", "map Python"):
+        d = understand(text, None, state, None, available)
+        assert d.intent != "followup", text
+    d = understand("what comes after marketing principles", None, state, None, available)
+    assert d.capability == "successors"
+    # A reply to the picker is still a reply to the picker.
+    for text in ("1", "chef"):
+        assert understand(text, None, state, None, available).intent in ("pick", "followup"), text
+
+
+def test_prompt_sends_a_current_job_and_a_wanted_job_to_a_path() -> None:
+    from talent_angels.session.understand import UNDERSTAND_SYSTEM
+
+    assert "is asking for a path" in UNDERSTAND_SYSTEM
+    assert "It is not have_want" in UNDERSTAND_SYSTEM

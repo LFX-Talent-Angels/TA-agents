@@ -5,6 +5,10 @@ LFX Talent Angels voice — no taxonomy product names in identity lines.
 
 GREETING = "Hey. I'm here.\n\nTry a job title, or ask what I can do."
 THANKS_REPLY = "You're welcome. Name another job or skill whenever you like."
+GREETING_ES = "Hola. Aquí estoy.\n\nPrueba con un título de empleo, o pregunta qué puedo hacer."
+THANKS_REPLY_ES = "De nada. Nombra otro empleo o habilidad cuando quieras."
+GREETING_SV = "Hej. Jag finns här.\n\nTesta en yrkestitel, eller fråga vad jag kan göra."
+THANKS_REPLY_SV = "Varsågod. Nämn ett annat yrke eller en annan färdighet när du vill."
 BYE_REPLY = "Goodbye. Come back anytime to look up jobs, skills, or learning paths."
 
 WELCOME = (

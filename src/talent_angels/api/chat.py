@@ -101,8 +101,6 @@ class ChatResponse(BaseModel):
     level: Literal[0, 1, 2, 3] | None = None
     understand_by: Literal["rule", "model"] | None = None
     clarify_options: list[str] = []
-    #: True only when a model wrote this reply's wording: it ran, and its text was kept.
-    model_written: bool = False
 
 
 class CommandInfo(BaseModel):
@@ -360,7 +358,6 @@ def add_chat_routes(app: FastAPI) -> None:
             ChatResponse(
                 session_id=turn_state.session_id,
                 text=web_text(reply.text),
-                model_written=bool(phrasing) and not stages.phrasing_rejected,
                 kind=kind,
                 capability=shown.name if shown else (last.capability if last else None),
                 output=shown.data if shown else path_output(results),

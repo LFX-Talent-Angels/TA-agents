@@ -104,7 +104,7 @@ def phrase_chat(
         Message(role="user", content=user_text),
     ]
     try:
-        result, _ = measure_complete(client, messages, stage="phrase")
+        result, _ = measure_complete(client, messages, stage="phrase", effort="none")
     except RuntimeError:
         return fallback
     text = (result.text or "").strip()
@@ -139,7 +139,7 @@ def phrase_map(
         ),
     ]
     try:
-        llm_result, _ = measure_complete(client, messages, stage="phrase")
+        llm_result, _ = measure_complete(client, messages, stage="phrase", effort="none")
     except RuntimeError:
         return fallback
     text = prose_only(llm_result.text or "")

@@ -134,6 +134,8 @@ class TurnRuntime:
     llm_client: LLMClient
     answer_mode: str = "structured"
     cache: ResultCache | None = None
+    intent_llm_client: LLMClient | None = None
+    answer_llm_client: LLMClient | None = None
 
 
 def _bound_for_suite(
@@ -278,7 +280,7 @@ def _plan(state: TurnState, rt: TurnRuntime) -> dict[str, Any]:
     interpreted = interpret_question(
         question,
         suites=selected,
-        llm_client=rt.llm_client,
+        llm_client=rt.intent_llm_client or rt.llm_client,
         forced_capability=forced,
         profile=profile_line() if forced is None else None,
     )
@@ -558,7 +560,9 @@ def _answer(state: TurnState, rt: TurnRuntime) -> dict[str, Any]:
     ):
         # Only a clean single-suite hit is worth a natural-language rephrase;
         # everything else gets the same deterministic answer as a multi-suite turn.
-        answer, stage = build_answer(only, llm_client=rt.llm_client, mode=rt.answer_mode)
+        answer, stage = build_answer(
+            only, llm_client=rt.answer_llm_client or rt.llm_client, mode=rt.answer_mode
+        )
         if stage is not None:
             stages.append(stage)
     else:

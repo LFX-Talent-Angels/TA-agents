@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -73,6 +74,19 @@ from talent_angels.suites import SuiteRegistry, UnknownSuiteError, default_suite
 logger = logging.getLogger(__name__)
 
 
+def _warmup_suites(registry: SuiteRegistry, stop_event: threading.Event) -> None:
+    """Run one cheap query per reachable suite so the first user search is warm."""
+    for name in registry.available:
+        if stop_event.is_set():
+            return
+        try:
+            with registry.open(name) as runtime:
+                if runtime.is_reachable():
+                    runtime.suite.search_nodes("software developer")
+        except Exception:  # noqa: BLE001 — warm-up is best-effort only
+            logger.debug("suite warmup failed for %s", name, exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     load_local_dotenv()
@@ -86,7 +100,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.llm_client = StubLLMClient()
         app.state.llm_error = str(exc)
     app.state.answer_mode = get_answer_mode()
-    yield
+    app.state.role_llm = {}
+    stop_warmup = threading.Event()
+    warmup_thread = threading.Thread(
+        target=_warmup_suites,
+        args=(app.state.registry, stop_warmup),
+        name="ta-suite-warmup",
+        daemon=True,
+    )
+    warmup_thread.start()
+    app.state.warmup_thread = warmup_thread
+    try:
+        yield
+    finally:
+        stop_warmup.set()
 
 
 def _cors_origins() -> list[str]:
@@ -99,7 +126,8 @@ def create_app(*, registry: SuiteRegistry | None = None) -> FastAPI:
     app.state.registry = registry or default_suite_registry()
     # What the shell exported before any `.env` is read: it wins over the files (and says so).
     app.state.shell_env = set(os.environ)
-    app.state.user_llm = {}  # profile id -> (llm.env mtime, client); see api/llm_state.py
+    app.state.user_llm = {}  # (profile id, role) -> (llm.env mtime, client); see api/llm_state.py
+    app.state.role_llm = {}
     app.add_middleware(IdentityMiddleware)
     origins = _cors_origins()
     if origins:

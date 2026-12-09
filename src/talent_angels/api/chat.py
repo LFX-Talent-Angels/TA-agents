@@ -172,6 +172,8 @@ def _make_runner(app: FastAPI, outcomes: list[tuple[TurnOutcome, str]], thread_i
         outcome = run_turn(
             registry=app.state.registry,
             llm_client=llm_client(app),
+            intent_llm_client=llm_client(app, role="intent"),
+            answer_llm_client=llm_client(app, role="answer"),
             question=question,
             answer_mode="structured",  # the kernel phrases the facts, as in the terminal
             bound_node=bound_node,
@@ -273,6 +275,8 @@ def add_chat_routes(app: FastAPI) -> None:
                     payload.text,
                     runner=_make_runner(app, outcomes, turn_state.session_id),
                     llm_client=llm_client(app),
+                    intent_llm_client=llm_client(app, role="intent"),
+                    answer_llm_client=llm_client(app, role="answer"),
                     registry=app.state.registry,
                 )
         except TurnCancelled:

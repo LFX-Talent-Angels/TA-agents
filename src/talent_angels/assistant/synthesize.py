@@ -288,7 +288,7 @@ def synthesize(
         ),
     ]
     try:
-        llm_result, _ = measure_complete(llm_client, messages, stage="synthesize")
+        llm_result, _ = measure_complete(llm_client, messages, stage="synthesize", effort="none")
     except RuntimeError:
         return fallback
     text = prose_only(llm_result.text or "")

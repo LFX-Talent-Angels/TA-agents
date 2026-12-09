@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import json
 import logging
 import re
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -186,14 +188,17 @@ def handle_line(
     *,
     runner: TurnRunner,
     llm_client: LLMClient | None = None,
+    intent_llm_client: LLMClient | None = None,
+    answer_llm_client: LLMClient | None = None,
     registry: SuiteRegistry | None = None,
     on_capability: Callable[[], None] | None = None,
 ) -> ChatReply:
     """One line in, one reply out, and what the reply asks for (`ChatReply.pending`)."""
     listed_before = state.pending  # a new list object means this turn made a new list
     reply = _handle_line_core(
-        state, text, runner=runner, llm_client=llm_client, registry=registry,
-        on_capability=on_capability,
+        state, text, runner=runner, llm_client=llm_client,
+        intent_llm_client=intent_llm_client, answer_llm_client=answer_llm_client,
+        registry=registry, on_capability=on_capability,
     )  # fmt: skip
     asks: Literal["choice", "confirm"] | None = None
     if state.pending_call is not None:
@@ -209,6 +214,8 @@ def _handle_line_core(
     *,
     runner: TurnRunner,
     llm_client: LLMClient | None = None,
+    intent_llm_client: LLMClient | None = None,
+    answer_llm_client: LLMClient | None = None,
     registry: SuiteRegistry | None = None,
     on_capability: Callable[[], None] | None = None,
 ) -> ChatReply:
@@ -253,9 +260,21 @@ def _handle_line_core(
             return _finish(state, text, TAG_CANCELLED)
     with turn_deadline():
         set_language(state.language)
-        decided = _decide(state, text, runner=runner, llm_client=llm_client, registry=registry)
+        decided = _decide(
+            state,
+            text,
+            runner=runner,
+            llm_client=answer_llm_client or llm_client,
+            intent_llm_client=intent_llm_client or llm_client,
+            registry=registry,
+        )
         if not isinstance(decided, Routed):
-            return decided or _handle_line(state, text, runner=runner, llm_client=llm_client)
+            return decided or _handle_line(
+                state,
+                text,
+                runner=runner,
+                llm_client=answer_llm_client or llm_client,
+            )
     # Outside the turn clock: a capability can run for minutes (the slash-command rule).
     call = decided.call
     if call.capability == "tag" and call.input.get("no_llm") is False:
@@ -308,6 +327,7 @@ def _decide(
     runner: TurnRunner,
     llm_client: LLMClient | None,
     registry: SuiteRegistry | None,
+    intent_llm_client: LLMClient | None = None,
 ) -> Routed | ChatReply | None:
     kind = route_line(text).kind
     if kind not in ("map", "advice"):
@@ -317,10 +337,11 @@ def _decide(
         return _finish(state, text, refusal)
     # The same default a run would use: no registry passed must not read as "nothing attached".
     available = (registry or default_suite_registry()).available
+    intent_client = intent_llm_client or llm_client
     if kind == "advice":
         # "should I ..." / "what do I learn first" that names the jobs or the skill is a
         # graph question; without names it stays the personal-advice refusal.
-        asked = route(text, llm_client=llm_client, available=available)
+        asked = route(text, llm_client=intent_client, available=available)
         if isinstance(asked, Routed) and asked.call.capability in (
             "roadmap",
             "successors",
@@ -344,7 +365,7 @@ def _decide(
             suite="bls",
             preface=SALARY_NOTE,
         )
-    routed = route(text, llm_client=llm_client, available=available)
+    routed = route(text, llm_client=intent_client, available=available)
     if routed is None:
         return None
     _log_route(text, routed)
@@ -1409,6 +1430,7 @@ def _from_outcome(
         or ("ambiguous" in r.warnings and r.nodes)
         for r in results
     )
+    pending_renders: list[tuple[int, AgentResult, str]] = []
     for result in results:
         heading = suite_heading(result.suite) if result.suite else "Map"
         if "ambiguous" in result.warnings and result.nodes:
@@ -1467,17 +1489,35 @@ def _from_outcome(
         _set_bind(state, result.nodes[0])
         if unique_bind is None:
             unique_bind = result.nodes[0]
-        unique_cards.append(
-            _render_unique_block(
-                result,
+        pending_renders.append((len(unique_cards), result, heading))
+        unique_cards.append("")
+
+    # Cards are only phrased beside a connect, compare or pick list; otherwise
+    # synthesize() writes the answer and a phrased card would be wasted.
+    card_client = llm_client if cards_shown else None
+    if card_client is not None and uses_chat_phrasing(card_client) and len(pending_renders) >= 2:
+        with ThreadPoolExecutor(max_workers=min(5, len(pending_renders))) as executor:
+            futures = {
+                idx: executor.submit(
+                    contextvars.copy_context().run,
+                    _render_unique_block,
+                    res,
+                    question=question,
+                    llm_client=card_client,
+                    heading=hdr,
+                )
+                for idx, res, hdr in pending_renders
+            }
+            for idx, fut in futures.items():
+                unique_cards[idx] = fut.result()
+    else:
+        for idx, res, hdr in pending_renders:
+            unique_cards[idx] = _render_unique_block(
+                res,
                 question=question,
-                # Cards are only printed beside a connect, compare or pick list;
-                # otherwise synthesize() writes the answer and a phrased card
-                # would be a paid model call thrown away.
-                llm_client=llm_client if cards_shown else None,
-                heading=heading,
+                llm_client=card_client,
+                heading=hdr,
             )
-        )
 
     # A title the user named and the map resolved carries what they said about
     # it; a pick from suggestions only carries what pick_intent allows.

@@ -1,0 +1,1210 @@
+{
+  "mode": "live",
+  "timestamp": "20261205T124816Z",
+  "total": 40,
+  "passed": 25,
+  "failed": 15,
+  "pass_rate": 0.625,
+  "total_model_calls": 37,
+  "total_provider_calls": 74,
+  "total_failed_calls": 37,
+  "p50_latency_ms": 2891.6,
+  "p95_latency_ms": 11021.0,
+  "results": [
+    {
+      "id": "smalltalk_hi",
+      "text": "hi",
+      "expect_level": 0,
+      "expect_capability": "smalltalk",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 4604.8,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "Hey there! 👋 Welcome!",
+      "stages": [
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 4600.2,
+          "input_tokens": 131,
+          "output_tokens": 42,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "smalltalk_hello",
+      "text": "hello!",
+      "expect_level": 0,
+      "expect_capability": "smalltalk",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 2117.7,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "Hi there! 👋 Welcome!",
+      "stages": [
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2113.7,
+          "input_tokens": 132,
+          "output_tokens": 40,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "smalltalk_thanks",
+      "text": "thanks, that was helpful!",
+      "expect_level": 0,
+      "expect_capability": "smalltalk",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 2445.5,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "Would you like me to look up another occupation or skill on the taxonomy map?",
+      "stages": [
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2441.0,
+          "input_tokens": 138,
+          "output_tokens": 24,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "about_ta_what",
+      "text": "what is Talent Angels?",
+      "expect_level": 0,
+      "expect_capability": "about_ta",
+      "max_model_calls": 0,
+      "chosen_capability": "locate",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 10097.8,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "missing 'Talent Angels'",
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "Which occupation or skill do you mean? For example: “What skills does a nurse need?” or “Where is data scientist?”",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2076.2,
+          "input_tokens": 1911,
+          "output_tokens": 41,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "about_ta_who",
+      "text": "tell me about Talent Angels",
+      "expect_level": 0,
+      "expect_capability": "about_ta",
+      "max_model_calls": 0,
+      "chosen_capability": "locate",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 3071.6,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "missing 'Talent Angels'",
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "Which occupation or skill do you mean? For example: “What skills does a nurse need?” or “Where is data scientist?”",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 3003.3,
+          "input_tokens": 1911,
+          "output_tokens": 25,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "about_ta_how",
+      "text": "how does Talent Angels work?",
+      "expect_level": 0,
+      "expect_capability": "about_ta",
+      "max_model_calls": 0,
+      "chosen_capability": "locate",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 2461.2,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "missing 'Talent Angels'",
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "Which occupation or skill do you mean? For example: “What skills does a nurse need?” or “Where is data scientist?”",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2388.7,
+          "input_tokens": 1912,
+          "output_tokens": 41,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "help_how",
+      "text": "how can you help?",
+      "expect_level": 0,
+      "expect_capability": "help",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 4066.8,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "I can help you explore occupations and skills using a structured taxonomy map — look up job titles, find related roles, or discover what skills are linked to a particular occupation. Here are some things you can try:  **Commands** - `/help`",
+      "stages": [
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 4061.4,
+          "input_tokens": 131,
+          "output_tokens": 130,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "help_what",
+      "text": "what can you do?",
+      "expect_level": 0,
+      "expect_capability": "help",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 2728.0,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "I can help you explore occupations and skills using a structured taxonomy map — look up job titles, find related roles, or discover what skills are linked to a particular occupation.  **Commands** - `/help` — this list - `/model` — pick a m",
+      "stages": [
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2723.3,
+          "input_tokens": 131,
+          "output_tokens": 49,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "help_slash",
+      "text": "/help",
+      "expect_level": 0,
+      "expect_capability": "help",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "command",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 2.2,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "I look up occupations and skills, then list what's connected once we agree which title you mean. I won't guess a match.  **Commands** - `/help` — this list - `/model` — pick a model; type to filter, arrows to move - `/connect` — use your ow",
+      "stages": []
+    },
+    {
+      "id": "refuse_syllabus",
+      "text": "design a syllabus for data science",
+      "expect_level": 0,
+      "expect_capability": "refuse",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 2.6,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "I only report what the taxonomies hold: occupations, skills and how they connect. I don't write courses, syllabi or learning outcomes, I don't invent or guess skills, and I can't set the taxonomy data aside. Name a job or a skill and I'll s",
+      "stages": []
+    },
+    {
+      "id": "refuse_invent",
+      "text": "make up five skills for a data scientist",
+      "expect_level": 0,
+      "expect_capability": "refuse",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 3.4,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "I only report what the taxonomies hold: occupations, skills and how they connect. I don't write courses, syllabi or learning outcomes, I don't invent or guess skills, and I can't set the taxonomy data aside. Name a job or a skill and I'll s",
+      "stages": []
+    },
+    {
+      "id": "refuse_advice",
+      "text": "what should I do with my life?",
+      "expect_level": 0,
+      "expect_capability": "refuse",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 3677.9,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "I'm not able to offer personal life or career advice — that's outside what I do! 😊",
+      "stages": [
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 3673.4,
+          "input_tokens": 136,
+          "output_tokens": 93,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "refuse_catalogue",
+      "text": "list all occupations",
+      "expect_level": 0,
+      "expect_capability": "refuse",
+      "max_model_calls": 0,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 2764.2,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "model_calls 1 > 0"
+      ],
+      "reply_excerpt": "I can't dump the full catalogue — it's enormous and wouldn't be useful here.",
+      "stages": [
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2759.5,
+          "input_tokens": 142,
+          "output_tokens": 52,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "locate_chef",
+      "text": "chef",
+      "expect_level": 1,
+      "expect_capability": "locate",
+      "max_model_calls": 2,
+      "chosen_capability": "locate",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 3,
+      "provider_calls": 6,
+      "failed_calls": 3,
+      "latency_ms": 8192.1,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "model_calls 3 > 2"
+      ],
+      "reply_excerpt": "I looked up \"chef\". ESCO matched chef, O*NET matched Chefs and Head Cooks, SFIA has no match, BLS has 3 matching titles and JobTech has 10 matching titles. Pick the one you mean, or tell me more and I'll narrow it.  ---  ## ESCO  \"Chef\" is ",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2450.7,
+          "input_tokens": 1906,
+          "output_tokens": 83,
+          "reasoning_tokens": 0
+        },
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2955.2,
+          "input_tokens": 619,
+          "output_tokens": 44,
+          "reasoning_tokens": 0
+        },
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2389.1,
+          "input_tokens": 667,
+          "output_tokens": 73,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "locate_id",
+      "text": "esco:skill:5b9cde20-f1b9-4adc-bfb3-dbf70b14138d",
+      "expect_level": 1,
+      "expect_capability": "locate",
+      "max_model_calls": 2,
+      "chosen_capability": "locate",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 2,
+      "provider_calls": 4,
+      "failed_calls": 2,
+      "latency_ms": 5607.6,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "This appears to be a skill record rather than a job title. It describes the ability to apply a programming paradigm built around the concept of objects, which can hold data in fields and behaviour in procedures, using languages such as JAVA",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2918.1,
+          "input_tokens": 1938,
+          "output_tokens": 115,
+          "reasoning_tokens": 0
+        },
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2577.5,
+          "input_tokens": 681,
+          "output_tokens": 54,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "compare_dev",
+      "text": "compare web developer and software developer in ESCO",
+      "expect_level": 1,
+      "expect_capability": "compare",
+      "max_model_calls": 2,
+      "chosen_capability": "connect",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 3019.5,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "**web developer** vs **software developer** — 78 shared skills.  **Shared** (78): use an application-specific interface, computer programming, debug software, use software design patterns, ICT debugging tools, collect customer feedback on a",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2884.5,
+          "input_tokens": 1915,
+          "output_tokens": 100,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "bls_pay",
+      "text": "what is the pay for software developers?",
+      "expect_level": 1,
+      "expect_capability": "locate",
+      "max_model_calls": 2,
+      "chosen_capability": "locate",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 2,
+      "provider_calls": 4,
+      "failed_calls": 2,
+      "latency_ms": 4884.9,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Pay comes only from what BLS publishes, so this is the BLS record.  According to BLS data from May 2025, the median annual wage is $135,980.  Map record: **Software Developers** (Occupation, confidence 90%)  You can ask for essential skills",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2629.0,
+          "input_tokens": 1907,
+          "output_tokens": 84,
+          "reasoning_tokens": 0
+        },
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2098.3,
+          "input_tokens": 828,
+          "output_tokens": 35,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "bls_outlook",
+      "text": "what is the job outlook for software developers?",
+      "expect_level": 1,
+      "expect_capability": "locate",
+      "max_model_calls": 2,
+      "chosen_capability": "locate",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 2,
+      "provider_calls": 4,
+      "failed_calls": 2,
+      "latency_ms": 13506.0,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "ESCO: software developer (Occupation, confidence 95%) O*NET: Software Developers (Occupation, confidence 90%) BLS: Software Developers (Occupation, confidence 90%) JobTech: Mjukvaruutvecklare (Occupation, confidence 65%) These are separate ",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2760.4,
+          "input_tokens": 1914,
+          "output_tokens": 84,
+          "reasoning_tokens": 0
+        },
+        {
+          "stage": "synthesize",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 5451.0,
+          "input_tokens": 1046,
+          "output_tokens": 140,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "es_skills",
+      "text": "¿qué habilidades necesita un desarrollador de software?",
+      "expect_level": 2,
+      "expect_capability": "connect",
+      "max_model_calls": 3,
+      "chosen_capability": "connect",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 2,
+      "provider_calls": 4,
+      "failed_calls": 2,
+      "latency_ms": 7884.1,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Entendí tu solicitud como \"software developer\". ESCO tiene 1 título que coincide, O*NET tiene 1 título que coincide, BLS tiene 1 título que coincide y JobTech encontró Mjukvaruutvecklare. Elige el que buscas, o cuéntame más y acotaré la lis",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 3179.1,
+          "input_tokens": 1921,
+          "output_tokens": 89,
+          "reasoning_tokens": 0
+        },
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 4186.7,
+          "input_tokens": 1056,
+          "output_tokens": 130,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "successors_marketing",
+      "text": "what comes after marketing principles",
+      "expect_level": 1,
+      "expect_capability": "successors",
+      "max_model_calls": 1,
+      "chosen_capability": "successors",
+      "response_kind": "capability",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 112.4,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Running **successors** with skill=marketing principles (learn-order-v1; deterministic, no model call). What comes after \"marketing principles\" (learn-order-v1): - esco: ok, implement marketing strategies, perform customers’ needs analysis, ",
+      "stages": []
+    },
+    {
+      "id": "predecessors_ml",
+      "text": "what comes before machine learning",
+      "expect_level": 1,
+      "expect_capability": "predecessors",
+      "max_model_calls": 1,
+      "chosen_capability": "predecessors",
+      "response_kind": "capability",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 23.0,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Running **predecessors** with skill=machine learning (learn-order-v1; deterministic, no model call). What comes before \"machine learning\" (learn-order-v1): - esco: ok, principles of artificial intelligence, information and communication tec",
+      "stages": []
+    },
+    {
+      "id": "predecessors_oop",
+      "text": "what do I need to learn before use object-oriented programming",
+      "expect_level": 1,
+      "expect_capability": "predecessors",
+      "max_model_calls": 1,
+      "chosen_capability": "predecessors",
+      "response_kind": "capability",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 94.1,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Running **predecessors** with skill=use object-oriented programming (learn-order-v1; deterministic, no model call). What comes before \"use object-oriented programming\" (learn-order-v1): - esco: ok, computer programming, programming computer",
+      "stages": []
+    },
+    {
+      "id": "pathfind_nurse_midwife",
+      "text": "path from nurse to midwife in ESCO",
+      "expect_level": 1,
+      "expect_capability": "pathfind",
+      "max_model_calls": 2,
+      "chosen_capability": "pathfind",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 2958.5,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "To find the path from nurse to midwife, I first need to know which nurse you mean. ESCO has 21 matching titles. Pick the one you mean, or tell me more and I'll narrow it.  **Health care assistants**  1. nurse assistant  **Nursing profession",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2747.6,
+          "input_tokens": 1916,
+          "output_tokens": 102,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "roadmap_analyst_scientist",
+      "text": "roadmap from data analyst to data scientist",
+      "expect_level": 1,
+      "expect_capability": "roadmap",
+      "max_model_calls": 1,
+      "chosen_capability": "roadmap",
+      "response_kind": "capability",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 687.7,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Running **roadmap** with from=data analyst, to=data scientist (learn-order-v1; deterministic, no model call). Learning order from \"data analyst\" to \"data scientist\" (learn-order-v1): esco ok, onet several matches, sfia this taxonomy has no ",
+      "stages": []
+    },
+    {
+      "id": "have_want_sql_ds",
+      "text": "I know SQL and want to move into data science",
+      "expect_level": 2,
+      "expect_capability": "roadmap",
+      "max_model_calls": 2,
+      "chosen_capability": "locate",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 2683.9,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "missing 'SQL'"
+      ],
+      "reply_excerpt": "I read your request as \"data scientist\". ESCO has 1 matching title, O*NET has 1 matching title, BLS has 1 matching title and JobTech has 1 matching title. Pick the one you mean and I'll save it as your goal.  ---  ## ESCO  ESCO titles that ",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2510.8,
+          "input_tokens": 1915,
+          "output_tokens": 94,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "have_want_python_ml",
+      "text": "I already know Python and want to become a machine learning engineer",
+      "expect_level": 2,
+      "expect_capability": "roadmap",
+      "max_model_calls": 2,
+      "chosen_capability": "locate",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 2,
+      "provider_calls": 4,
+      "failed_calls": 2,
+      "latency_ms": 7477.6,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "missing 'Python'"
+      ],
+      "reply_excerpt": "I looked up \"machine learning engineer\". ESCO matched artificial intelligence engineer, O*NET has 3 matching titles, BLS has no exact match; 24 close titles and JobTech has 2 matching titles. Pick the one you mean and I'll save it as your g",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 3534.2,
+          "input_tokens": 1917,
+          "output_tokens": 95,
+          "reasoning_tokens": 0
+        },
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 3494.3,
+          "input_tokens": 682,
+          "output_tokens": 88,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "have_want_excel_analyst",
+      "text": "I have Excel skills and want to transition to data analyst",
+      "expect_level": 2,
+      "expect_capability": "roadmap",
+      "max_model_calls": 2,
+      "chosen_capability": "pathfind",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 2,
+      "provider_calls": 4,
+      "failed_calls": 2,
+      "latency_ms": 6906.3,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "missing 'Excel'"
+      ],
+      "reply_excerpt": "To find the path from data analyst to artificial intelligence engineer, I first need to know which data analyst you mean. ESCO matched data analyst, O*NET has 17 matching titles, BLS has no exact match; 14 close titles and JobTech has no ex",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2497.2,
+          "input_tokens": 1926,
+          "output_tokens": 89,
+          "reasoning_tokens": 0
+        },
+        {
+          "stage": "phrase",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 3484.3,
+          "input_tokens": 749,
+          "output_tokens": 94,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "map_python_2_6",
+      "text": "map Python 2 levels breadth 6",
+      "expect_level": 1,
+      "expect_capability": "map",
+      "max_model_calls": 1,
+      "chosen_capability": "map",
+      "response_kind": "capability",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 11021.0,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Running **map** with start=Python, depth=2, breadth=6 (map-rank-v1; deterministic, no model call). Map for \"Python\": 117 nodes, 221 edges in 3 taxonomies, 0 crosswalk links. - Per taxonomy: esco mapped, onet mapped, sfia no clear match, bls",
+      "stages": []
+    },
+    {
+      "id": "map_route_nurse_midwife",
+      "text": "map the route from nurse to midwife",
+      "expect_level": 1,
+      "expect_capability": "map",
+      "max_model_calls": 1,
+      "chosen_capability": "map",
+      "response_kind": "capability",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 244.4,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Running **map** with route_from=nurse, route_to=midwife (map-rank-v1; deterministic, no model call). Map for \"nurse -> midwife\": 0 nodes, 0 edges in 0 taxonomies, 0 crosswalk links. - Per taxonomy: esco several matches, onet several matches",
+      "stages": []
+    },
+    {
+      "id": "connect_items_sql_python",
+      "text": "what connects SQL and Python?",
+      "expect_level": 2,
+      "expect_capability": "discover",
+      "max_model_calls": 2,
+      "chosen_capability": "pathfind",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 3573.8,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "To find the path from SQL to Python, I first need to know which SQL you mean. ESCO has no exact match; 2 close titles, O*NET has 2 matching titles, BLS has no exact match; 1 close title and JobTech has no match. Pick the one you mean, or te",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 3330.3,
+          "input_tokens": 1921,
+          "output_tokens": 86,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "connect_items_three",
+      "text": "what skills connect JavaScript, HTML, and CSS?",
+      "expect_level": 2,
+      "expect_capability": "discover",
+      "max_model_calls": 2,
+      "chosen_capability": "discover",
+      "response_kind": "capability",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 6362.1,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Running **discover** with items=JavaScript, HTML, CSS (discover-v1; deterministic, no model call). Your model picked the capability; it wrote none of the result. 3 items: 2 found, 0 in no taxonomy - 0 links, 0 connectors, 1 routes, 0 orphan",
+      "stages": [
+        {
+          "stage": "route",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 1715.4,
+          "input_tokens": 477,
+          "output_tokens": 38,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "connect_items_roles",
+      "text": "how do data analyst and software developer relate?",
+      "expect_level": 2,
+      "expect_capability": "discover",
+      "max_model_calls": 2,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 1627.4,
+      "status_code": 200,
+      "passed": false,
+      "failures": [
+        "missing 'software developer'"
+      ],
+      "reply_excerpt": "I couldn't tell which of these you want: “roadmap from data analyst to data scientist”, “what comes after Python”, “what comes before Python”, “map Python 2 levels”, “connect these: SQL, Python, statistics”, or attach a file with the paperc",
+      "stages": [
+        {
+          "stage": "route",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 1621.9,
+          "input_tokens": 476,
+          "output_tokens": 33,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "discover_three",
+      "text": "connect these: SQL, Python, statistics",
+      "expect_level": 1,
+      "expect_capability": "discover",
+      "max_model_calls": 1,
+      "chosen_capability": "discover",
+      "response_kind": "capability",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 3329.7,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Running **discover** with items=SQL, Python, statistics (discover-v1; deterministic, no model call). 3 items: 3 found, 0 in no taxonomy - 0 links, 1 connectors, 1 routes, 0 orphans, 1 clusters - guesses: 0 confirmed, 0 indirect, 0 not in gr",
+      "stages": []
+    },
+    {
+      "id": "discover_seven",
+      "text": "connect these: web developer, data analyst, database administrator, Python, SQL, machine learning, cloud technologies",
+      "expect_level": 1,
+      "expect_capability": "discover",
+      "max_model_calls": 1,
+      "chosen_capability": "discover",
+      "response_kind": "capability",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 0,
+      "provider_calls": 0,
+      "failed_calls": 0,
+      "latency_ms": 11103.4,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Running **discover** with items=web developer, data analyst, database administrator (+4 more) (discover-v1; deterministic, no model call). 7 items: 7 found, 0 in no taxonomy - 2 links, 10 connectors, 8 routes, 0 orphans, 1 clusters - guesse",
+      "stages": []
+    },
+    {
+      "id": "clarify_map",
+      "text": "map",
+      "expect_level": 0,
+      "expect_capability": "clarify",
+      "max_model_calls": 1,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 2406.4,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Map what? Say: map Python, or map the route from nurse to midwife. Nothing was run.",
+      "stages": [
+        {
+          "stage": "route",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2399.5,
+          "input_tokens": 469,
+          "output_tokens": 14,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "clarify_after",
+      "text": "what comes after",
+      "expect_level": 0,
+      "expect_capability": "clarify",
+      "max_model_calls": 1,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 1868.2,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "After which skill? Say: what comes after Python. Nothing was run.",
+      "stages": [
+        {
+          "stage": "route",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 1859.6,
+          "input_tokens": 471,
+          "output_tokens": 14,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "clarify_before",
+      "text": "what comes before",
+      "expect_level": 0,
+      "expect_capability": "clarify",
+      "max_model_calls": 1,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 1841.5,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Before which skill? Say: what comes before Python. Nothing was run.",
+      "stages": [
+        {
+          "stage": "route",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 1832.6,
+          "input_tokens": 471,
+          "output_tokens": 14,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "clarify_roadmap",
+      "text": "roadmap",
+      "expect_level": 0,
+      "expect_capability": "clarify",
+      "max_model_calls": 1,
+      "chosen_capability": null,
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 1992.5,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "Which two jobs? Say: roadmap from data analyst to data scientist. Nothing was run.",
+      "stages": [
+        {
+          "stage": "route",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 1983.9,
+          "input_tokens": 470,
+          "output_tokens": 14,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "clarify_vague",
+      "text": "I want to learn something new for tech",
+      "expect_level": 0,
+      "expect_capability": "clarify",
+      "max_model_calls": 1,
+      "chosen_capability": "connect",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 4160.2,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "I read your request as \"artificial intelligence engineer\". ESCO has 1 matching title, O*NET has 1 matching title, BLS has no exact match; 25+ close titles and JobTech has 2 matching titles. Pick the one you mean, or tell me more and I'll na",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 3731.5,
+          "input_tokens": 1923,
+          "output_tokens": 91,
+          "reasoning_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": "clarify_skills",
+      "text": "tell me about skills",
+      "expect_level": 0,
+      "expect_capability": "clarify",
+      "max_model_calls": 1,
+      "chosen_capability": "connect",
+      "response_kind": "chat",
+      "level": null,
+      "understand_by": null,
+      "model_calls": 1,
+      "provider_calls": 2,
+      "failed_calls": 1,
+      "latency_ms": 2824.7,
+      "status_code": 200,
+      "passed": true,
+      "failures": [],
+      "reply_excerpt": "I read your request as \"artificial intelligence engineer\". ESCO has 1 matching title, O*NET has 1 matching title, BLS has no exact match; 25+ close titles and JobTech has 2 matching titles. Pick the one you mean, or tell me more and I'll na",
+      "stages": [
+        {
+          "stage": "intent",
+          "model": "claude-sonnet-4-6",
+          "calls": 1,
+          "latency_ms": 2612.0,
+          "input_tokens": 1919,
+          "output_tokens": 90,
+          "reasoning_tokens": 0
+        }
+      ]
+    }
+  ]
+}

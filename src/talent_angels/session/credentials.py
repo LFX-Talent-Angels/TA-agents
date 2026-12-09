@@ -264,5 +264,7 @@ def save_settings(
                 os.environ.pop(extra_key, None)
     if settings.get("LLM_PROVIDER") == "none":
         os.environ.pop("LLM_MODEL", None)
+        os.environ.pop("LLM_MODEL_INTENT", None)
+        os.environ.pop("LLM_MODEL_ANSWER", None)
     os.environ.update(settings)
     return target

@@ -131,3 +131,23 @@ def test_factory_rejects_openrouter_key_placeholder(monkeypatch: pytest.MonkeyPa
 
     with pytest.raises(ValueError, match="require OPENROUTER_API_KEY"):
         get_llm_client()
+
+
+def test_factory_reads_role_models_with_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "litellm")
+    monkeypatch.setenv("LLM_MODEL", "azure_ai/claude-sonnet-4-6")
+    monkeypatch.delenv("LLM_MODEL_INTENT", raising=False)
+    monkeypatch.delenv("LLM_MODEL_ANSWER", raising=False)
+
+    assert get_llm_client(role="intent").model == "azure_ai/claude-sonnet-4-6"
+    assert get_llm_client(role="answer").model == "azure_ai/claude-sonnet-4-6"
+
+    monkeypatch.setenv("LLM_MODEL_INTENT", "openai/gpt-4o-mini")
+    monkeypatch.setenv("LLM_MODEL_ANSWER", "azure_ai/claude-haiku-4-5")
+    assert get_llm_client(role="default").model == "azure_ai/claude-sonnet-4-6"
+    assert get_llm_client(role="intent").model == "openai/gpt-4o-mini"
+    assert get_llm_client(role="answer").model == "azure_ai/claude-haiku-4-5"
+
+    # Empty strings fall back to LLM_MODEL.
+    monkeypatch.setenv("LLM_MODEL_INTENT", "   ")
+    assert get_llm_client(role="intent").model == "azure_ai/claude-sonnet-4-6"

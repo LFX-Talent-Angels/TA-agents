@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from typing import Literal
 
 from talent_angels.llm.protocol import LLMClient
 from talent_angels.llm.stub_client import StubLLMClient
 
 SUPPORTED_PROVIDERS = ("none", "anthropic", "litellm")
 KEY_PLACEHOLDER = "ADD_REPLACEMENT_KEY_HERE"
+ModelRole = Literal["default", "intent", "answer"]
 
 
 def get_answer_mode(env: Mapping[str, str] | None = None) -> str:
@@ -33,19 +35,33 @@ def _credentials(model: str, env: Mapping[str, str]) -> dict[str, object]:
     return _kwargs("litellm", env)
 
 
+def _model_for_role(source: Mapping[str, str], role: ModelRole) -> str:
+    default_model = source.get("LLM_MODEL", "").strip()
+    if role == "intent":
+        return source.get("LLM_MODEL_INTENT", "").strip() or default_model
+    if role == "answer":
+        return source.get("LLM_MODEL_ANSWER", "").strip() or default_model
+    return default_model
+
+
 def get_llm_client(
-    *, reasoning_enabled: bool | None = None, env: Mapping[str, str] | None = None
+    *,
+    reasoning_enabled: bool | None = None,
+    env: Mapping[str, str] | None = None,
+    role: ModelRole = "default",
 ) -> LLMClient:
     """Build the configured client; `reasoning_enabled` overrides the env flag.
 
     `None` keeps today's behaviour (`LLM_REASONING_ENABLED`). Tagging passes
     `False`: `max_tokens` is fixed at 1024 and reasoning tokens can eat the
     whole budget, truncating the JSON a model-step prompt expects back.
+    `role` selects ``LLM_MODEL_INTENT`` or ``LLM_MODEL_ANSWER`` when set, falling
+    back to ``LLM_MODEL`` when empty.
     """
     # `env` is a profile's own settings (see api/llm_state.py); None means the process environment.
     source: Mapping[str, str] = os.environ if env is None else env
     provider = source.get("LLM_PROVIDER", "none").strip().lower()
-    model = source.get("LLM_MODEL", "").strip()
+    model = _model_for_role(source, role)
 
     if provider == "none":
         return StubLLMClient(model=model or "stub")

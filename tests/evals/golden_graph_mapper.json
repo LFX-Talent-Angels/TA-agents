@@ -1,0 +1,175 @@
+{
+  "note": "Expected values re-captured from a live run on 2026-11-24 under policy map-rank-v1 (specificity re-rank, ADR-0011; first captured under the earlier key-only order) against the local Neo4j holding ESCO, O*NET, SFIA, BLS and JobTech, via skills/connect/neighbourhood.py map_from_text and map_route (route case: pathfind_one's first route, now the top route-rank-v1 route for the pair). expect_level1_labels is the exact ordered list of level-1 labels (ranking is deterministic); expect_min_nodes is the node count seen then, so a taxonomy reload that adds nodes does not fail it but one that loses nodes does. BLS Software Developers returns skill-like nodes (Adaptability, ...), recorded as seen. Route case: expect_route_ids is the first route Pathfind returned.",
+  "cases": [
+    {
+      "suite": "esco",
+      "start": "Python (computer programming)",
+      "depth": 1,
+      "breadth": 4,
+      "expect_level1_labels": [
+        "use scripting programming",
+        "computer programming",
+        "software and applications development and analysis",
+        "battery simulation engineer"
+      ],
+      "expect_min_nodes": 5,
+      "expect_warnings": []
+    },
+    {
+      "suite": "esco",
+      "start": "manage budgets",
+      "depth": 2,
+      "breadth": 4,
+      "expect_level1_labels": [
+        "cost management",
+        "oversee the facilities services budget",
+        "manage school budget",
+        "update budget"
+      ],
+      "expect_min_nodes": 21,
+      "expect_warnings": []
+    },
+    {
+      "suite": "sfia",
+      "start": "Programming/software development",
+      "depth": 1,
+      "breadth": 8,
+      "expect_level1_labels": [
+        "Programming/software development (level 2)",
+        "Programming/software development (level 3)",
+        "Programming/software development (level 4)",
+        "Programming/software development (level 5)",
+        "Programming/software development (level 6)",
+        "Systems development"
+      ],
+      "expect_min_nodes": 7,
+      "expect_warnings": []
+    },
+    {
+      "suite": "jobtech",
+      "start": "Programmering",
+      "depth": 1,
+      "breadth": 4,
+      "expect_level1_labels": [
+        "Övriga kompetenser",
+        "Systemutvecklare/Programmerare",
+        "Mjukvaruutvecklare",
+        "Agil coach/Agile coach"
+      ],
+      "expect_min_nodes": 5,
+      "expect_warnings": []
+    },
+    {
+      "suite": "onet",
+      "start": "Programming",
+      "depth": 1,
+      "breadth": 4,
+      "expect_level1_labels": [
+        "Working with Computers",
+        "Computer Programmers",
+        "Web Developers",
+        "Video Game Designers"
+      ],
+      "expect_min_nodes": 5,
+      "expect_warnings": []
+    },
+    {
+      "suite": "bls",
+      "start": "Software Developers",
+      "depth": 1,
+      "breadth": 4,
+      "expect_level1_labels": [
+        "Computers and information technology",
+        "Writing and reading",
+        "Critical and analytical thinking",
+        "Adaptability"
+      ],
+      "expect_min_nodes": 5,
+      "expect_warnings": []
+    },
+    {
+      "suite": "esco",
+      "route": [
+        "web developer",
+        "software developer"
+      ],
+      "depth": 1,
+      "breadth": 3,
+      "expect_route_stops": 3,
+      "expect_route_ids": [
+        "esco:occupation:c40a2919-48a9-40ea-b506-1f34f693496d",
+        "esco:skill:901105f8-3a08-453e-b1dc-23619e317fd3",
+        "esco:occupation:f2b15a0e-e65a-438a-affb-29b9d50b77d1"
+      ],
+      "expect_min_nodes": 12,
+      "expect_level1_labels": [
+        "Web and multimedia developers",
+        "implement front-end website design",
+        "domain name service",
+        "design process",
+        "developing instructive or promotional materials",
+        "embedded systems security engineer",
+        "blockchain developer",
+        "Software developers",
+        "develop automated migration methods"
+      ],
+      "expect_warnings": []
+    }
+  ],
+  "all_note": "all_cases: map_all / map_all_route over every taxonomy, captured live 2026-11-24 (depth 1; breadth 4, route 3). expect_status is per-suite status; expect_min_links / expect_confirmed are official crosswalk results (BLS-O*NET by SOC code, JobTech-ESCO by esco_exact/esco_close). Python has no occupation so no crosswalk is expected; the route case records the suites that found a route (SFIA has no occupations, JobTech has no 'web developer').",
+  "all_cases": [
+    {
+      "start": "Software Developers",
+      "depth": 1,
+      "breadth": 4,
+      "expect_status": {
+        "esco": "mapped",
+        "onet": "mapped",
+        "sfia": "ambiguous",
+        "bls": "mapped",
+        "jobtech": "not_found"
+      },
+      "expect_min_links": 1,
+      "expect_confirmed": [
+        "bls:occupation:15-1252",
+        "onet:occupation:15-1252.00"
+      ]
+    },
+    {
+      "start": "Python",
+      "depth": 1,
+      "breadth": 4,
+      "expect_status": {
+        "esco": "mapped",
+        "onet": "mapped",
+        "sfia": "not_found",
+        "bls": "not_found",
+        "jobtech": "mapped"
+      },
+      "expect_min_links": 0,
+      "expect_confirmed": []
+    },
+    {
+      "route": [
+        "web developer",
+        "software developer"
+      ],
+      "depth": 1,
+      "breadth": 3,
+      "expect_status": {
+        "esco": "mapped",
+        "onet": "mapped",
+        "sfia": "not_found",
+        "bls": "mapped",
+        "jobtech": "not_found"
+      },
+      "expect_min_links": 2,
+      "expect_confirmed": [
+        "bls:occupation:15-1252",
+        "bls:occupation:15-1254",
+        "onet:occupation:15-1252.00",
+        "onet:occupation:15-1254.00"
+      ]
+    }
+  ]
+}

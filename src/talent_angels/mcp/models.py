@@ -13,13 +13,18 @@ addition: it keeps the suite's ``method`` next to the confidence, which
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from talent_angels.contracts import EdgeRef, EvidencePointer, NodeRef
 
 __all__ = [
     "CandidateRef",
+    "DiscoverPayload",
+    "MapPayload",
     "NeighborsPayload",
+    "OrderPayload",
     "PathRef",
     "PathsPayload",
     "PolicyRef",
@@ -96,6 +101,110 @@ class _Payload(BaseModel):
             "suite_unavailable:<error>, capability_unavailable:<tool>, ..."
         ),
     )
+
+
+class _Sparse(BaseModel):
+    """Optional fields that do not apply to this answer are left out, not sent as null."""
+
+    @model_serializer(mode="wrap")
+    def _drop_none(self, handler: Any) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        return {k: v for k, v in data.items() if v is not None or k == "strength"}
+
+
+class MapNodeRef(_Sparse):
+    id: str
+    label: str
+    kind: str
+    level: int = Field(..., description="Hops from the start; 0 is the start itself.")
+    on_route: bool | None = Field(default=None, description="Route mode only.")
+    stop: int | None = Field(default=None, description="Route mode: index along the route.")
+    suite: str | None = Field(default=None, description="All-taxonomy maps: the node's suite.")
+    cite: str | None = Field(default=None, description="All-taxonomy maps: its source id.")
+    confirmed_by: list[str] | None = Field(
+        default=None, description="Suites an official crosswalk links this node to."
+    )
+
+
+class MapEdgeRef(_Sparse):
+    from_id: str
+    to_id: str
+    relation: str = Field(..., description="parent | narrower | related | level | needs | ...")
+    graph_edge: str
+    strength: str | None = None
+    suite: str | None = Field(default=None, description="All-taxonomy maps: owning suite.")
+    source: str | None = Field(default=None, description="Crosswalk links: the code source.")
+
+
+class MapPrunedRef(BaseModel):
+    node: str
+    considered: int
+    kept: int
+
+
+class MapCandidateRef(BaseModel):
+    id: str
+    label: str
+    kind: str
+
+
+class MapStartRef(BaseModel):
+    id: str
+    label: str
+
+
+class MapPayload(_Payload):
+    """map_neighbors: a deterministic multi-hop neighbourhood of one node."""
+
+    start: MapStartRef | None = Field(default=None, description="Resolved start: id, label.")
+    policy: str | None = Field(default=None, description="Ranking policy, e.g. map-rank-v1.")
+    query: str | None = Field(default=None, description="All-taxonomy maps: the question asked.")
+    suites: dict[str, Any] | None = Field(
+        default=None, description="All-taxonomy maps: per-suite status, start, candidates, via."
+    )
+    summary: dict[str, int] | None = Field(default=None, description="All-taxonomy map totals.")
+    route: list[str] = Field(default_factory=list, description="Route mode: stop IDs in order.")
+    depth: int
+    breadth: int
+    meaning: str = "linked in the graph; not a learning order"
+    nodes: list[MapNodeRef] = Field(default_factory=list)
+    edges: list[MapEdgeRef] = Field(default_factory=list)
+    pruned: list[MapPrunedRef] = Field(default_factory=list)
+    candidates: list[MapCandidateRef] = Field(
+        default_factory=list, description="Pick list, only with `ambiguous_start`."
+    )
+
+
+class DiscoverPayload(BaseModel):
+    """discover_map: the discovery map of a list of items (the ``discover-v1`` JSON, as is)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    policy: str = "discover-v1"
+    meaning: str = "linked in the graph; not a learning order"
+    warnings: list[str] = Field(default_factory=list)
+
+
+class OrderPayload(BaseModel):
+    """roadmap and successors: the ``learn-order-v1`` JSON, as is."""
+
+    model_config = ConfigDict(extra="allow")
+
+    policy: str = "learn-order-v1"
+    meaning: str = (
+        "ordered by learn-order-v1 over official taxonomy data; only items marked "
+        "stated_prerequisite are prerequisites stated by a taxonomy"
+    )
+    warnings: list[str] = Field(default_factory=list)
+
+
+class PathfindPayload(BaseModel):
+    """pathfind: skill gap and ranked routes between two occupations, per taxonomy, as is."""
+
+    model_config = ConfigDict(extra="allow")
+
+    meaning: str = "skill gap and routes from the taxonomy graph; not advice"
+    warnings: list[str] = Field(default_factory=list)
 
 
 class SearchPayload(_Payload):

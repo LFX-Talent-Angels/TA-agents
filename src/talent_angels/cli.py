@@ -2,6 +2,12 @@
 
 python -m talent_angels.cli query "software developer"
 python -m talent_angels.cli locate "software developer" --kind occupation
+python -m talent_angels.cli map "Python" --suite esco --depth 2 --breadth 4 [--html map.html]
+python -m talent_angels.cli discover items.csv --depth 2 --breadth 4
+python -m talent_angels.cli roadmap "data analyst" "data scientist"
+python -m talent_angels.cli successors "Python (computer programming)" --depth 2
+python -m talent_angels.cli capabilities [--json]
+python -m talent_angels.cli run roadmap '{"from": "data analyst", "to": "data scientist"}'
 python -m talent_angels.cli bench
 python -m talent_angels.cli report --last 20
 python -m talent_angels.cli quality
@@ -14,7 +20,7 @@ import argparse
 import json
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +39,7 @@ from talent_angels.evals.quality import (
 )
 from talent_angels.llm.factory import get_answer_mode, get_llm_client
 from talent_angels.query_details import write_query_details
+from talent_angels.report.pages import map_page, roadmap_page, successors_page
 from talent_angels.runlog.report import render_recent_report
 from talent_angels.session.copy import (
     ADVICE_REFUSE,
@@ -41,6 +48,25 @@ from talent_angels.session.copy import (
     HELP_TEXT,
 )
 from talent_angels.session.router import route_line
+from talent_angels.skills.connect.discover import (
+    DEFAULT_DISCOVER_MAX_NODES,
+    MAX_DISCOVER_NODES,
+    discover,
+)
+from talent_angels.skills.connect.discover_io import read_items
+from talent_angels.skills.connect.discover_report import discover_summary, write_outputs
+from talent_angels.skills.connect.federated import map_all, map_all_route
+from talent_angels.skills.connect.neighbourhood import (
+    DEFAULT_MAX_NODES,
+    MAX_BREADTH,
+    MAX_DEPTH,
+    RouteMap,
+    map_from_text,
+    map_route,
+)
+from talent_angels.skills.pathfind.dispatch import pathfind_one
+from talent_angels.skills.roadmap import DEFAULT_MAX_NODES as SUCCESSORS_MAX_NODES
+from talent_angels.skills.roadmap import MAX_PER_STEP, roadmap, successors
 from talent_angels.suites import SuiteRegistry, UnknownSuiteError, default_suite_registry
 
 GOLDEN_LOCATE_PATH = Path(__file__).resolve().parents[2] / "tests" / "evals" / "golden_locate.json"
@@ -69,8 +95,15 @@ def _cli_non_map_reply(kind: str) -> tuple[str, str] | None:
     return None
 
 
+def _max_nodes(value: str) -> int:
+    number = int(value)
+    if not 1 <= number <= DEFAULT_MAX_NODES:
+        raise argparse.ArgumentTypeError(f"must be 1..{DEFAULT_MAX_NODES}, got {number}")
+    return number
+
+
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="talent-angels")
+    parser = argparse.ArgumentParser(prog="ta-agent")
     sub = parser.add_subparsers(dest="command", required=True)
 
     query_parser = sub.add_parser("query", help="Ask the assistant (heuristic intent routing).")
@@ -95,9 +128,166 @@ def _build_parser() -> argparse.ArgumentParser:
     connect_parser.add_argument("--kind", default=None)
     connect_parser.add_argument("--suite", default=None, help=suite_help)
 
-    sub.add_parser(
+    map_parser = sub.add_parser(
+        "map", help="Graph-Mapper: the neighbourhood of a skill as JSON (no model call)."
+    )
+    map_parser.add_argument("start", nargs="?", help="Node ID or name")
+    map_parser.add_argument(
+        "--route",
+        nargs=2,
+        metavar=("FROM", "TO"),
+        help="Map around the top-ranked Pathfind route between two names instead of one start.",
+    )
+    map_parser.add_argument(
+        "--suite",
+        default=None,
+        help="Map in this one taxonomy only (single-suite output). Omit --suite to map every "
+        "taxonomy and merge the results with official crosswalk links.",
+    )
+    map_parser.add_argument(
+        "--suites", default=None, help="Comma-separated taxonomies to merge, e.g. esco,onet."
+    )
+    map_parser.add_argument(
+        "--depth",
+        type=int,
+        choices=range(1, MAX_DEPTH + 1),
+        default=1,
+        help=f"Hops to follow outward from the start (1-{MAX_DEPTH}).",
+    )
+    map_parser.add_argument(
+        "--breadth",
+        type=int,
+        choices=range(1, MAX_BREADTH + 1),
+        default=None,
+        help=f"Best-ranked new neighbours kept per node (1-{MAX_BREADTH}; "
+        "default 4, or 3 with --route).",
+    )
+    map_parser.add_argument("--kinds", default=None, help="Comma-separated node kinds to keep")
+    map_parser.add_argument(
+        "--max-nodes",
+        type=_max_nodes,
+        default=DEFAULT_MAX_NODES,
+        help=f"Hard cap on nodes in the whole map, 1..{DEFAULT_MAX_NODES} (split across "
+        "taxonomies).",
+    )
+
+    map_parser.add_argument(
+        "--html",
+        default=None,
+        metavar="PATH",
+        help="Also write this result as a self-contained HTML page (the JSON still prints).",
+    )
+
+    discover_parser = sub.add_parser(
+        "discover",
+        help="Discovery map: how a list of roles, tasks and skills connects (no model call).",
+    )
+    discover_parser.add_argument("file", help="Items: .txt, .csv, .xlsx or .json (max 100)")
+    discover_parser.add_argument(
+        "--suites",
+        default=None,
+        help="Comma-separated taxonomies, e.g. esco,jobtech (default all).",
+    )
+    discover_parser.add_argument("--depth", type=int, choices=range(1, MAX_DEPTH + 1), default=2)
+    discover_parser.add_argument(
+        "--breadth", type=int, choices=range(1, MAX_BREADTH + 1), default=4
+    )
+    discover_parser.add_argument("--kinds", default=None, help="Comma-separated node kinds to keep")
+    discover_parser.add_argument(
+        "--max-nodes",
+        type=int,
+        choices=range(1, MAX_DISCOVER_NODES + 1),
+        metavar=f"1..{MAX_DISCOVER_NODES}",
+        default=DEFAULT_DISCOVER_MAX_NODES,
+        help="Hard cap on nodes in the whole map, split across the resolved items.",
+    )
+    discover_parser.add_argument(
+        "--nodes",
+        default=None,
+        help="Skip resolution: use the `resolved` block of a previous discovery.json (or one "
+        "you edited). The same set gives byte-identical output.",
+    )
+    discover_parser.add_argument(
+        "--pick",
+        action="append",
+        default=[],
+        metavar="ITEM=ID",
+        help="Choose the match for an unclear item (repeatable). IDs are listed in the report.",
+    )
+    discover_parser.add_argument("--out", default=None, help="Output folder (default: the input's)")
+
+    roadmap_parser = sub.add_parser(
+        "roadmap",
+        help="Learning order from FROM to TO under learn-order-v1 (no model call).",
+    )
+    roadmap_parser.add_argument("source", metavar="FROM", help="Node ID or name")
+    roadmap_parser.add_argument("target", metavar="TO", help="Node ID or name")
+    roadmap_parser.add_argument(
+        "--suites", default=None, help="Comma-separated taxonomies, e.g. esco,onet (default all)."
+    )
+    roadmap_parser.add_argument(
+        "--per-step",
+        type=int,
+        choices=range(1, MAX_PER_STEP + 1),
+        metavar=f"1..{MAX_PER_STEP}",
+        default=10,
+        help="Items shown per step and taxonomy; the rest is counted as `more`.",
+    )
+
+    roadmap_parser.add_argument(
+        "--html",
+        default=None,
+        metavar="PATH",
+        help="Also write this result as a self-contained HTML page (the JSON still prints).",
+    )
+
+    successors_parser = sub.add_parser(
+        "successors",
+        help="What comes after a skill, as a tree under learn-order-v1 (no model call).",
+    )
+    successors_parser.add_argument("start", metavar="X", help="Node ID or name")
+    successors_parser.add_argument(
+        "--suites", default=None, help="Comma-separated taxonomies, e.g. esco,sfia (default all)."
+    )
+    successors_parser.add_argument("--depth", type=int, choices=range(1, MAX_DEPTH + 1), default=2)
+    successors_parser.add_argument(
+        "--breadth", type=int, choices=range(1, MAX_BREADTH + 1), default=4
+    )
+    successors_parser.add_argument(
+        "--max-nodes",
+        type=_max_nodes,
+        default=SUCCESSORS_MAX_NODES,
+        help=f"Hard cap on nodes per taxonomy, 1..{DEFAULT_MAX_NODES}.",
+    )
+
+    successors_parser.add_argument(
+        "--html",
+        default=None,
+        metavar="PATH",
+        help="Also write this result as a self-contained HTML page (the JSON still prints).",
+    )
+
+    capabilities_parser = sub.add_parser(
+        "capabilities", help="List what the engine can do (the manifest)."
+    )
+    capabilities_parser.add_argument(
+        "--json", action="store_true", help="The full manifest with the JSON Schemas."
+    )
+
+    run_parser = sub.add_parser(
+        "run", help="Run one capability with a JSON input (see `capabilities`); no model call."
+    )
+    run_parser.add_argument("capability", help="A name from `capabilities`.")
+    run_parser.add_argument(
+        "input", nargs="?", default="{}", help="A JSON object, or @file.json (default {})."
+    )
+
+    bench_parser = sub.add_parser(
         "bench",
         help="Run the golden Locate set (baseline vs. result-cache); report cost/latency/accuracy.",
+    )
+    bench_parser.add_argument(
+        "--suite", default=None, help="Taxonomy to measure with its own golden set (default esco)."
     )
 
     report_parser = sub.add_parser(
@@ -160,6 +350,8 @@ def main(argv: Sequence[str] | None = None, *, registry: SuiteRegistry | None = 
 
     load_local_dotenv()
     args = _build_parser().parse_args(argv)
+    if args.command == "capabilities":  # no suite needed: it only reads the registry
+        return _run_capabilities(args)
     if registry is not None:
         selected_registry = registry
     elif args.command in {"bench", "quality"}:
@@ -173,8 +365,16 @@ def main(argv: Sequence[str] | None = None, *, registry: SuiteRegistry | None = 
     else:
         selected_registry = default_suite_registry()
 
+    if args.command == "map":
+        return _run_map(args, selected_registry)
+    if args.command == "discover":
+        return _run_discover(args, selected_registry)
+    if args.command in {"roadmap", "successors"}:
+        return _run_order(args, selected_registry)
+    if args.command == "run":
+        return _run_engine(args, selected_registry)
     if args.command == "bench":
-        return _run_bench(selected_registry)
+        return _run_bench(selected_registry, suite=getattr(args, "suite", None))
     if args.command == "report":
         print(render_recent_report(path=Path(args.path) if args.path else None, last=args.last))
         return 0
@@ -262,10 +462,225 @@ def main(argv: Sequence[str] | None = None, *, registry: SuiteRegistry | None = 
     return 0
 
 
-def _run_bench(registry: SuiteRegistry) -> int:
-    cases = json.loads(GOLDEN_LOCATE_PATH.read_text(encoding="utf-8"))["cases"]
+def _write_html(
+    args: argparse.Namespace, render: Callable[[dict[str, Any]], str], data: Any
+) -> None:
+    """``--html PATH``: the same result as a page; the path goes to stderr, JSON stays clean."""
+    if args.html:
+        path = Path(args.html)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(render(dict(data)), encoding="utf-8")
+        print(f"html: {path}", file=sys.stderr)
 
-    with registry.open() as runtime:
+
+def _run_capabilities(args: argparse.Namespace) -> int:
+    from talent_angels.engine import manifest
+
+    full = manifest()
+    if args.json:
+        print(json.dumps(full, ensure_ascii=False, indent=2))
+        return 0
+    for cap in full["capabilities"]:
+        where = ", ".join(f"{k}: {v}" for k, v in cap["aliases"].items())
+        print(f"{cap['name']:<11} {cap['question']}  [{where}]")
+    return 0
+
+
+_EXIT = {"ok": 0, "error": 1, "cancelled": 1}  # every other status is 2 (like `_run_order`)
+
+
+def _run_engine(args: argparse.Namespace, registry: SuiteRegistry) -> int:
+    from talent_angels.engine import RunContext, run
+
+    raw = args.input
+    try:
+        text = Path(raw[1:]).read_text(encoding="utf-8") if raw.startswith("@") else raw
+        payload = json.loads(text)
+    except (OSError, ValueError) as exc:  # the type only: a file name or a body may be private
+        print(f"run: input is not readable JSON ({type(exc).__name__})", file=sys.stderr)
+        return 2
+    if not isinstance(payload, dict):
+        print("run: input must be a JSON object", file=sys.stderr)
+        return 2
+    # A foreground process: `tag` may run here (no root restriction, like `ta-agent tag`).
+    ctx = RunContext(progress=lambda line: print(line, file=sys.stderr))
+    result = run(args.capability, payload, registry=registry, ctx=ctx, allow_long=True)
+    print(json.dumps(result.model_dump(mode="json"), ensure_ascii=False, indent=2))
+    return _EXIT.get(result.status, 2)
+
+
+def _run_map(args: argparse.Namespace, registry: SuiteRegistry) -> int:
+    if (args.start is None) == (args.route is None):
+        print("map: give either START or --route FROM TO", file=sys.stderr)
+        return 2
+    kinds = args.kinds.split(",") if args.kinds else None
+    breadth = args.breadth or (3 if args.route else 4)
+    if args.suite and args.suites:
+        print("map: use --suite or --suites, not both", file=sys.stderr)
+        return 2
+    if not args.suite:
+        return _run_map_all(args, registry, kinds, breadth)
+    try:
+        name = registry.resolve(args.suite) if args.suite else registry.default
+        with registry.open(name) as runtime:
+            if args.route:
+                return _run_map_route(args, runtime.suite, name, kinds, breadth)
+            result = map_from_text(
+                runtime.suite,  # type: ignore[arg-type]
+                name,
+                args.start,
+                depth=args.depth,
+                breadth=breadth,
+                kinds=kinds,
+                max_nodes=args.max_nodes,
+            )
+    except UnknownSuiteError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    _write_html(args, map_page, result.to_dict())
+    return (
+        2
+        if any(w.startswith(("ambiguous_start", "start_not_found")) for w in result.warnings)
+        else 0
+    )
+
+
+def _run_order(args: argparse.Namespace, registry: SuiteRegistry) -> int:
+    suites = args.suites.split(",") if args.suites else None
+    try:
+        data = (
+            roadmap(registry, args.source, args.target, suites=suites, per_step=args.per_step)
+            if args.command == "roadmap"
+            else successors(
+                registry,
+                args.start,
+                suites=suites,
+                depth=args.depth,
+                breadth=args.breadth,
+                max_nodes=args.max_nodes,
+            )
+        )
+    except (ValueError, UnknownSuiteError) as exc:
+        print(f"{args.command}: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+    _write_html(args, roadmap_page if args.command == "roadmap" else successors_page, data)
+    for name, part in data["suites"].items():
+        if part["status"] == "ambiguous":
+            options = "; ".join(f"{c['label']} = {c['id']}" for c in part["candidates"])
+            print(f"{name}: ambiguous; rerun with an id, e.g. {options}", file=sys.stderr)
+    return 0 if any(p["status"] == "ok" for p in data["suites"].values()) else 2
+
+
+def _run_map_all(
+    args: argparse.Namespace, registry: SuiteRegistry, kinds: list[str] | None, breadth: int
+) -> int:
+    suites = args.suites.split(",") if args.suites else None
+    walk = {"suites": suites, "depth": args.depth, "breadth": breadth, "kinds": kinds}
+    try:
+        result = (
+            map_all_route(registry, *args.route, max_nodes=args.max_nodes, **walk)
+            if args.route
+            else map_all(registry, args.start, max_nodes=args.max_nodes, **walk)
+        )
+    except UnknownSuiteError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    _write_html(args, map_page, result.to_dict())
+    for name, part in result.suites.items():
+        if part.status != "ambiguous" or not part.candidates:
+            continue
+        options = "; ".join(f"{c['label']} = {c['id']}" for c in part.candidates[:3])
+        if args.route:
+            side = {"start": args.route[0], "target": args.route[1]}.get(part.side or "", "")
+            what = f'"{side}"' if side else "one end of the route"
+            print(f"{name}: {what} is ambiguous; be more specific, e.g. {options}", file=sys.stderr)
+        else:
+            print(
+                f'{name}: "{result.query}" is ambiguous; rerun with one id and --suite {name}, '
+                f"e.g. {options}",
+                file=sys.stderr,
+            )
+    return 0 if result.mapped else 2
+
+
+def _run_discover(args: argparse.Namespace, registry: SuiteRegistry) -> int:
+    try:
+        items, notes = read_items(args.file)
+        recorded = None
+        if args.nodes:
+            loaded = json.loads(Path(args.nodes).read_text(encoding="utf-8"))
+            recorded = loaded.get("resolved") if isinstance(loaded, dict) else loaded
+            if not isinstance(recorded, list):
+                raise ValueError("--nodes needs a discovery.json or a list of resolved entries")
+        data = discover(
+            registry,
+            items,
+            suites=args.suites.split(",") if args.suites else None,
+            depth=args.depth,
+            breadth=args.breadth,
+            kinds=args.kinds.split(",") if args.kinds else None,
+            max_nodes=args.max_nodes,
+            recorded=recorded,
+            picks=args.pick,
+            notes=notes,
+        )
+    except (OSError, ValueError, UnknownSuiteError) as exc:  # bad input is a message, not a trace
+        print(f"discover: {exc}", file=sys.stderr)
+        return 2
+    paths = write_outputs(data, args.out or Path(args.file).resolve().parent)
+    print(discover_summary(data))
+    if any(r.get("status") == "unclear" for r in data["resolved"]):
+        print('some items are unclear: add --pick "item=ID" with an ID from the report')
+    for name, state in data["suites"].items():
+        if state["status"] != "ok":
+            print(f"{name}: {state['status']}", file=sys.stderr)
+    for kind, path in paths.items():
+        print(f"{kind}: {path}")
+    return 0
+
+
+def _run_map_route(
+    args: argparse.Namespace, suite: Any, name: str, kinds: list[str] | None, breadth: int
+) -> int:
+    found, _calls = pathfind_one(suite, name, *args.route)
+    if not found.routes:
+        empty = RouteMap(name, [], args.depth, breadth, warnings=["no_route", *found.warnings])
+        print(json.dumps(empty.to_dict(), ensure_ascii=False, indent=2))
+        _write_html(args, map_page, empty.to_dict())
+        return 2
+    route = map_route(
+        suite,
+        name,
+        found.routes[0].node_ids,
+        depth=args.depth,
+        breadth=breadth,
+        kinds=kinds,
+        max_nodes=args.max_nodes,
+    )
+    route.warnings += [w for w in found.warnings if w not in route.warnings]
+    print(json.dumps(route.to_dict(), ensure_ascii=False, indent=2))
+    _write_html(args, map_page, route.to_dict())
+    return 0
+
+
+def _golden_locate_path(suite: str | None) -> Path:
+    """esco uses golden_locate.json; every other suite its golden_locate_<suite>.json."""
+    if suite in (None, "esco"):
+        return GOLDEN_LOCATE_PATH
+    return GOLDEN_LOCATE_PATH.with_name(f"golden_locate_{suite}.json")
+
+
+def _run_bench(registry: SuiteRegistry, suite: str | None = None) -> int:
+    golden = _golden_locate_path(suite)
+    if not golden.exists():
+        print(f"no golden Locate set for suite {suite!r}: {golden.name}", file=sys.stderr)
+        return 2
+    cases = json.loads(golden.read_text(encoding="utf-8"))["cases"]
+
+    with registry.open(suite) as runtime:
         llm_client = get_llm_client()
 
         baseline = _run_pass(runtime.suite, runtime.name, llm_client, cases, cache=None)

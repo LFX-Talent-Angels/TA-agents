@@ -52,6 +52,54 @@ async def _drive() -> dict[str, Any]:
                 collected[key] = result.structured_content
 
             await call("search", "search_nodes", {"text": "software developer"})
+            await call("map", "map_neighbors", {"start": "software developer", "suite": "fake"})
+            await call("map_all", "map_neighbors", {"start": "software developer"})
+            await call(
+                "map_subset",
+                "map_neighbors",
+                {"start": "software developer", "suites": ["fake", "bogus"]},
+            )
+            await call("map_route", "map_neighbors", {"route_node_ids": [DEV.id], "suite": "fake"})
+            await call("map_bad", "map_neighbors", {"start": "x", "suite": "down"})
+            await call(
+                "discover",
+                "discover_map",
+                {
+                    "items": ["software developer", "stonemason"],
+                    "related_to": [["software developer", "stonemason"], ["Rust", "stonemason"]],
+                },
+            )
+            await call("discover_big", "discover_map", {"items": [f"i{n}" for n in range(101)]})
+            await call("roadmap", "roadmap", {"start": "software developer", "target": "x"})
+            bogus = {"suites": ["bogus"]}
+            await call("roadmap_suite", "roadmap", {"start": "a", "target": "b", **bogus})
+            await call("roadmap_limit", "roadmap", {"start": "a", "target": "b", "per_step": 0})
+            await call("successors", "successors", {"start": "Python"})
+            await call("successors_suite", "successors", {"start": "a", **bogus})
+            await call("successors_limit", "successors", {"start": "a", "depth": 9})
+            await call(
+                "pathfind",
+                "pathfind",
+                {"start": "software developer", "target": "programmer", "suites": ["fake"]},
+            )
+            await call("pathfind_suite", "pathfind", {"start": "a", "target": "b", "suites": ["x"]})
+            await call("pathfind_blank", "pathfind", {"start": "", "target": "b"})
+            await call("capabilities", "capabilities", {})
+            await call("capabilities_one", "capabilities", {"name": "map_neighbors"})
+            await call(
+                "run_ok", "run", {"capability": "map_neighbors", "input": {"start": "Python"}}
+            )
+            await call("run_unknown", "run", {"capability": "rm_rf", "input": {}})
+            await call(
+                "run_extra",
+                "run",
+                {"capability": "roadmap", "input": {"x": 1, "from": "a", "to": "b"}},
+            )
+            await call("run_tag", "run", {"capability": "tag", "input": {"path": "x"}})
+            await call("job_bad", "start_job", {"capability": "roadmap", "input": {"nope": 1}})
+            # MCP is a local stdio process: no TA_JOBS_ENABLED needed; the root check answers
+            await call("job_tag", "start_job", {"capability": "tag", "input": {"path": "../x"}})
+            await call("job_unknown", "job_status", {"job_id": "../../etc/passwd"})
             await call("miss", "search_nodes", {"text": "stonemason"})
             await call("neighbors", "get_neighbors", {"node_id": DEV.id})
             await call("neighbors_missing", "get_neighbors", {"node_id": "fake:occupation:nope"})
@@ -86,14 +134,106 @@ def served() -> dict[str, Any]:
     return anyio.run(_drive)
 
 
-def test_the_server_exposes_the_four_contract_tools(served: dict[str, Any]) -> None:
+def test_the_server_exposes_the_contract_tools_and_map_neighbors(served: dict[str, Any]) -> None:
     assert served["server_name"] == SERVER_NAME
     assert set(served["tools"]) == {
         "search_nodes",
         "get_neighbors",
         "enumerate_paths",
         "score_paths",
+        "map_neighbors",
+        "discover_map",
+        "roadmap",
+        "successors",
+        "pathfind",
+        "capabilities",
+        "run",
+        "start_job",
+        "job_status",
+        "cancel_job",
     }
+
+
+def test_every_registry_mcp_alias_is_a_tool_and_every_capability_tool_is_an_alias(
+    served: dict[str, Any],
+) -> None:
+    from talent_angels.engine import CAPABILITIES
+
+    aliases = {c.aliases["mcp"] for c in CAPABILITIES.values() if "mcp" in c.aliases}
+    assert aliases <= set(served["tools"])
+    # the tools that run a capability are exactly the aliases (the contract tools are not
+    # capabilities, and the five engine tools are the front door)
+    engine_tools = {"capabilities", "run", "start_job", "job_status", "cancel_job"}
+    contract_only = {"enumerate_paths", "score_paths"}
+    assert set(served["tools"]) - engine_tools - contract_only == aliases
+
+
+def test_the_engine_tools_return_the_manifest_and_the_run_result(served: dict[str, Any]) -> None:
+    manifest = served["capabilities"]
+    assert [c["name"] for c in manifest["capabilities"]][0] == "locate"
+    assert len(manifest["capabilities"]) == 8
+    assert [c["name"] for c in served["capabilities_one"]["capabilities"]] == ["map"]
+    ok = served["run_ok"]  # the tool parameter is called `input`, and the SDK accepts it
+    assert ok["call"]["capability"] == "map"  # called by its MCP alias
+    assert ok["status"] in {"ok", "no_result", "unavailable", "ambiguous"}
+    assert ok["output"]["policy"] == "map-rank-v1"
+    assert served["run_unknown"]["status"] == "unknown_capability"
+    assert served["run_extra"]["status"] == "invalid_input"
+    assert served["run_tag"]["status"] == "use_job"
+    assert served["job_bad"]["status"] == "failed"
+    assert served["job_bad"]["result"]["status"] == "invalid_input"
+    assert served["job_tag"]["status"] == "failed"  # refused by the root check, not by a gate
+    assert served["job_tag"]["result"]["status"] == "invalid_input"
+    assert "TA_JOBS_ENABLED" not in str(served["job_tag"])
+    assert served["job_unknown"]["status"] == "not_found"
+
+
+def test_pathfind_returns_the_path_card_data_per_taxonomy(served: dict[str, Any]) -> None:
+    found = served["pathfind"]
+    assert found["suites"]["fake"]["status"] == "same_start_and_target"  # both names are one node
+    assert found["start"] == "software developer"
+    assert served["pathfind_suite"]["warnings"][0].startswith("invalid_input:unknown suite")
+    assert served["pathfind_blank"] is None  # refused up front, like the other limits
+
+
+def test_roadmap_and_successors_return_the_learn_order_json_as_structured_results(
+    served: dict[str, Any],
+) -> None:
+    for key, tool in (("roadmap", "roadmap"), ("successors", "successors")):
+        payload = served[key]
+        assert payload["policy"] == "learn-order-v1"
+        assert "only items marked stated_prerequisite" in payload["meaning"]
+        # none of the fake suites carries order data, and none is guessed
+        assert {s["status"] for s in payload["suites"].values()} <= {
+            "no_order_data",
+            "error:ConnectionRefusedError",
+            "error:RuntimeError",
+        }, tool
+    assert served["roadmap"]["steps"] == []
+    # a bad suite name is a structured warning; a limit past its bound is refused up front
+    for key in ("roadmap_suite", "successors_suite"):
+        assert served[key]["warnings"][0].startswith("invalid_input:unknown suite")
+    assert served["roadmap_limit"] is None and served["successors_limit"] is None
+
+
+def test_discover_map_returns_the_cited_discovery_json(served: dict[str, Any]) -> None:
+    found = served["discover"]
+    assert found["policy"] == "discover-v1"
+    assert [(i["item"], i["status"]) for i in found["items"]] == [
+        ("software developer", "resolved"),
+        ("stonemason", "not_found"),
+    ]
+    assert found["suites"]["broken"]["status"] == "error:RuntimeError"
+    assert [(g["item"], g["verdict"]) for g in found["guesses"]] == [
+        ("software developer", "unresolved")
+    ]
+    assert found["warnings"] == ["related_to_ignored:Rust;stonemason"]
+    assert all(n["cite"] for n in found["nodes"])
+
+
+def test_discover_map_refuses_more_than_a_hundred_items(served: dict[str, Any]) -> None:
+    # The tool's own input limit rejects the call before any suite is opened.
+    assert served["discover_big"] is None
 
 
 def test_instructions_state_the_two_rules_a_client_can_get_wrong(
@@ -121,6 +261,26 @@ def test_every_tool_declares_its_inputs_and_a_structured_output(
         "get_neighbors": {"node_id", "rel_types", "suite", "limit"},
         "enumerate_paths": {"from_id", "to_id", "max_depth", "max_paths", "suite"},
         "score_paths": {"paths", "policy_name", "policy_version", "suite"},
+        "roadmap": {"start", "target", "suites", "per_step"},
+        "successors": {"start", "suites", "depth", "breadth", "max_nodes"},
+        "pathfind": {"start", "target", "suites"},
+        "capabilities": {"name"},
+        "run": {"capability", "input"},
+        "start_job": {"capability", "input"},
+        "job_status": {"job_id"},
+        "cancel_job": {"job_id"},
+        "map_neighbors": {
+            "start",
+            "depth",
+            "breadth",
+            "kinds",
+            "suite",
+            "suites",
+            "max_nodes",
+            "route_node_ids",
+            "route_from",
+            "route_to",
+        },
     }
     for name, arguments in expected.items():
         tool = served["tools"][name]
@@ -149,6 +309,35 @@ def test_neighbors_return_typed_edges_with_their_relation_type(
     assert edge["type"] == "HAS_SKILL"
     assert edge["target_node_id"] == PYTHON.id
     assert edge["properties"] == {"relation_type": "essential"}
+
+
+def test_map_neighbors_returns_a_typed_map(served: dict[str, Any]) -> None:
+    payload = served["map"]
+
+    assert payload["start"]["id"] == DEV.id
+    assert [n["level"] for n in payload["nodes"]][:2] == [0, 1]
+    assert payload["edges"][0]["relation"] == "needs"
+    assert payload["warnings"] == []
+    assert "on_route" not in payload["nodes"][0] and "suite" not in payload["nodes"][0]
+    assert served["map_route"]["route"] == [DEV.id]
+    assert served["map_route"]["nodes"][0]["on_route"] is True
+    assert served["map_bad"]["warnings"] == ["suite_unavailable:ConnectionRefusedError"]
+
+
+def test_map_neighbors_without_a_suite_maps_every_taxonomy(served: dict[str, Any]) -> None:
+    payload = served["map_all"]
+
+    assert payload["suite"] == "all"
+    assert {k: v["status"] for k, v in payload["suites"].items()} == {
+        "fake": "mapped",
+        "locate_only": "not_found",
+        "broken": "error",
+        "down": "error",
+    }
+    assert {n["suite"] for n in payload["nodes"]} == {"fake"}
+    assert payload["nodes"][0]["cite"] == DEV.source_id
+    assert payload["summary"]["suites_mapped"] == 1
+    assert served["map_subset"]["warnings"][0].startswith("unknown_suite:")
 
 
 def test_paths_carry_routes_and_pruning_counts(served: dict[str, Any]) -> None:

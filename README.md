@@ -35,7 +35,7 @@ you  →  CLI or FastAPI (/docs)
 - Python **3.11+**
 - Docker (local Neo4j)
 - ESCO English **DATABASE** xlsx (CC BY 4.0) — not in git
-- An LLM key for the agentic demo (OpenRouter via LiteLLM)
+- An LLM key (optional — deterministic capabilities work without one). Start `ta-agent` to configure one interactively, use `/connect` inside the chat, or run `ta-agent setup`. See [`.env.example`](./.env.example) and [`docs/interfaces.md`](./docs/interfaces.md#bring-your-own-llm).
 
 This README assumes the workspace layout:
 
@@ -252,7 +252,49 @@ python -m talent_angels.cli connect --suite onet "What skills does a software de
 # SFIA 9 is a third suite (skills + levels, no occupations). Codes resolve exactly.
 python -m talent_angels.cli locate --suite sfia "PROG"
 python -m talent_angels.cli locate --suite sfia "PROG-4"
+
+# Graph-Mapper: one name in, one cited JSON map out, no model call. No --suite = every
+# taxonomy merged (official BLS-O*NET and JobTech-ESCO links only); --suites esco,onet = a subset.
+python -m talent_angels.cli map "Software Developers" --depth 2 --breadth 4
+python -m talent_angels.cli map --route "web developer" "software developer"
+
+# Discovery map: a messy list of roles, tasks and skills in, one cited map out, no model call.
+# Writes discovery.json, discovery.xlsx and discovery.html next to the file (or --out DIR).
+ta-agent discover items.csv --depth 2 --breadth 4            # every taxonomy; --suites esco,onet
+ta-agent discover items.csv --nodes discovery.json           # rerun from the recorded matches
+
+# Learning order (policy learn-order-v1), no model call; JSON out, same bytes on every rerun.
+ta-agent roadmap "data analyst" "data scientist"             # what to learn, in which order
+ta-agent roadmap onet:occupation:15-2051.01 onet:occupation:15-2051.00 --suites onet
+ta-agent successors "Python (computer programming)" --depth 2 --breadth 4   # what comes after
 ```
+
+`ta-agent discover` takes `.txt` (one item per line), `.csv`/`.xlsx` (column `item`, else
+the first column; optional `kind` and `related_to`, the guesses, `;`-separated) or `.json`;
+at most 100 items. Each item is matched only when a taxonomy has a clear label for it
+(anything else is listed as unclear or not found, never guessed), mapped, and merged. The
+report shows what links the items directly, the shared connectors, routes between the rest,
+items that connect to nothing, clusters, and whether each of your guesses holds in the graph.
+Same matches, same graph: byte-identical output. See
+[`docs/decisions/0012-discovery-map.md`](./docs/decisions/0012-discovery-map.md).
+
+`ta-agent roadmap FROM TO [--suites a,b] [--per-step N]` lists what the second occupation needs
+that the first does not, in four steps (1 Foundations: knowledge; 2 Core; 3 Field; 4
+Job-specific, from ESCO's reuse level; O\*NET skills are Core). The gap per taxonomy: ESCO the
+target's essential skills minus the start's; JobTech its skills minus the start's; O\*NET skills
+and knowledge with importance >= 3.0 whose level for the target is >= 0.5 above the start's (both
+levels shown, plus both Job Zones); BLS the target's entry education, experience and training as
+`credentials`. A stated ESCO essential-for link puts the needed skill first; inside a step the
+largest level jump comes first, then importance, label and node ID. Every item carries its
+`suite`, `cite`, `reasons` and `stated_prerequisite`: only `true` means a taxonomy states it as
+a prerequisite, every other place comes from the policy. `ta-agent successors X [--suites]
+[--depth 1..4] [--breadth 1..10] [--max-nodes N]` prints the tree of what comes after a skill
+(ESCO: skills that need it, narrower and related later-level skills; SFIA: the next level), each
+edge `kind: stated|policy`. Names resolve as in `map` (a clear match only, else `ambiguous` with
+candidates; node IDs are always accepted); a taxonomy with no order data says `no_order_data`.
+The chat path card ("path from my job to my goal") adds a short "Learning order" section. It is
+evidence, not a syllabus. See
+[`docs/decisions/0013-learning-order-policy.md`](./docs/decisions/0013-learning-order-policy.md).
 
 Expect JSON with `plan`, `answer`, `tools`, `tokens`, `cost_usd`.
 
@@ -262,6 +304,12 @@ Expect JSON with `plan`, `answer`, `tools`, `tokens`, `cost_usd`.
 | Essential skills of *X* | Locate then Connect (`get_neighbors`) |
 | Ambiguous *developer* | Locate + clarification, no neighbors |
 | Path / gap from A to B | Pathfind: the real skill gap, routes, and a full-retrain flag when the gap is too large |
+
+Every capability (map, discover, roadmap, successors, pathfind, tag) is reachable from the CLI,
+the chat (`/map`, `/discover`, `/roadmap`, `/successors`, `/tag`), MCP and HTTP: see
+[`docs/interfaces.md`](./docs/interfaces.md) for the matrix and example calls. The engine lists
+what it can do (`GET /v1/capabilities`, MCP `capabilities`, `ta-agent capabilities`) and runs any
+of it by name (`POST /v1/run`, MCP `run`, `ta-agent run`): that manifest is the one declaration.
 
 Batch-tag a whole client document instead of chatting row by row: see [`docs/tagging.md`](./docs/tagging.md) (`ta-agent tag <project>`).
 
@@ -274,8 +322,13 @@ uvicorn talent_angels.api.app:app --reload
 Endpoints: `GET /v1/health` (per suite + LLM), `POST /v1/query`,
 `POST /v1/sessions` → `session_id` (pass it in later queries for follow-ups
 like "what skills does it need?"), `GET /v1/sessions/{id}/history`,
-`DELETE /v1/sessions/{id}` (forget one conversation). Set `TA_CORS_ORIGINS` for
-a browser UI.
+`DELETE /v1/sessions/{id}` (forget one conversation); the deterministic
+capabilities `POST /v1/capabilities/{pathfind,map,discover,roadmap,successors}`
+(no model call; `curl` examples in [`docs/interfaces.md`](./docs/interfaces.md)), the engine front
+door `GET /v1/capabilities` and `POST /v1/run`, and `POST /v1/jobs` (+ `GET /v1/jobs/{id}`,
+`POST /v1/jobs/{id}/cancel`) for `tag`, the minutes-long batch (starting one needs
+`TA_JOBS_ENABLED=1` on the server; the API has no auth). Set `TA_CORS_ORIGINS` for a browser
+UI.
 
 Open http://127.0.0.1:8000/docs and `POST /v1/query` with
 `{"question": "What essential skills does a software developer need?"}`

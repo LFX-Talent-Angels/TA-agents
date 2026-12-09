@@ -24,6 +24,46 @@ instructions and again in each tool description:
   case-insensitive ambiguous, `0.70` substring only). `0.70` does not mean
   "70% sure"; it means only a substring matched.
 
+`map_neighbors` is the one tool that crosses suites. With no `suite` it maps the
+name in every taxonomy (`suites` picks a subset; `route_from`/`route_to` map the
+top-ranked route in each). Every node keeps its suite-scoped ID and carries
+`suite` and `cite`; a `CROSSWALK` edge and `confirmed_by` appear only where an
+official code links two nodes (BLS and O*NET by SOC code, JobTech and ESCO by
+their ESCO URIs). Names are never matched across suites.
+
+`discover_map` takes a list of up to 100 items (and optional `related_to` pairs, the
+user's guesses) and returns the `discover-v1` map: how the items link directly, the
+connectors they share, routes, orphans, clusters, a verdict per guess and the gaps
+(unclear or not found, per taxonomy). Same rules as `map_neighbors` (a clear label match
+only, never a guess), no model call, same bytes for the same matches. Pass its `resolved`
+block back as `nodes` to skip resolution. See `docs/decisions/0012-discovery-map.md`.
+
+`roadmap` (`start`, `target`, optional `suites`, `per_step`) and `successors` (`start`, optional
+`suites`, `depth`, `breadth`, `max_nodes`) return the `learn-order-v1` JSON: what to learn from one
+occupation to another, in four steps, and the tree of what comes after a skill. Each item or edge
+says whether its place is `stated` by a taxonomy (ESCO essential-for, the next SFIA level) or comes
+from the policy; the result prints that meaning. Names resolve as in `map_neighbors` (a clear match
+only; else `ambiguous` with `candidates`), a taxonomy without order data is `no_order_data`, and bad
+input is an `invalid_input:` warning. No model call, same bytes for the same data. See
+`docs/decisions/0013-learning-order-policy.md`.
+
+`pathfind` (`start`, `target`, optional `suites`) returns, per taxonomy, the skill gap
+(`essential`, `optional`, `software`), up to several ranked bridge `routes` (`route-rank-v1`
+`score`) and the compact `learning_order`: the data of the chat path card, without phrasing. An
+unclear end is `ambiguous` with a `side` and `candidates`, never guessed. No model call, same bytes
+for the same data. See `docs/interfaces.md`.
+
+The engine front door adds five tools (built from the capability registry, `talent_angels.engine`):
+`capabilities` (the manifest: name, question, input and output JSON Schema, cost, determinism,
+`uses_model`, examples; pass `name` for one entry), `run` (`capability`, `input`: any capability by
+name or by its tool name, e.g. `map_neighbors`; returns a `Result` with `status`, `output`,
+`warnings`, `candidates`, the resolved `call`; only registered names run, unknown fields are
+refused, no model call), and `start_job` / `job_status` / `cancel_job` for `tag` (batch document
+tagging), which runs for minutes. A job reads `path` under the server's tag root (`TA_TAG_ROOT`,
+default `<TA home>/tag`; set it in the client's MCP config to the projects folder), searches without a
+model unless the server sets `TA_JOBS_ALLOW_MODEL=1`, and keeps its state in
+`<TA home>/jobs/<id>.json`. MCP needs no `TA_JOBS_ENABLED` (that gates HTTP only). One job runs at a time per server process.
+
 `warnings` is machine-readable and load-bearing: `not_found`, `ambiguous`,
 `no_neighbors`, `node_not_found`, `no_path`, `endpoint_not_found`,
 `unknown_suite:<name>`, `suite_unavailable:<ErrorType>`,
@@ -72,7 +112,8 @@ Check it with `/mcp` inside Claude Code.
 
 | File | Holds |
 | ---- | ----- |
-| `server.py` | The four tools, their descriptions, suite lifespan |
+| `server.py` | The four contract tools plus `map_neighbors`, `discover_map`, `roadmap`, `successors` and `pathfind`, their descriptions, suite lifespan |
+| `engine_tools.py` | `capabilities`, `run`, `start_job`, `job_status`, `cancel_job` (the engine front door) |
 | `models.py` | Typed payloads returned to the client |
 | `mapping.py` | Suite `ToolResult` → those payloads; nothing interprets |
 | `protocol.py` | The contract surface, structurally — no concrete import |

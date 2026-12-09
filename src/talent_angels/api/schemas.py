@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from talent_angels.assistant.memo import TurnMemo
 from talent_angels.contracts import AgentResult
+from talent_angels.engine.inputs import (  # noqa: F401  re-exported for the HTTP edge
+    MAX_QUESTION_CHARS,
+    DiscoverItem,
+    DiscoverRequest,
+    MapRequest,
+    PathfindRequest,
+    RoadmapRequest,
+    SuccessorsRequest,
+    _Request,
+)
 from talent_angels.runlog import CostBreakdown, GenAIUsage, GraphStats, ToolCall
 
-#: Longer questions are rejected with 422; the runtime also bounds what it sends.
-# The same bound the runtime applies (assistant/turn.py), so the API rejects
-# what the runtime would otherwise shorten.
-MAX_QUESTION_CHARS = 1000
 SESSION_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
 
 
@@ -70,3 +78,15 @@ class SessionErased(BaseModel):
     session_id: str
     session_files_deleted: int
     history_deleted: bool
+
+
+# --- Deterministic capabilities: same JSON as the CLI, no model call. -----------------
+# The request models live in the engine (one declaration per capability) and are re-exported
+# above, so the routes and their OpenAPI names stay the same.
+
+
+class RunRequest(_Request):
+    """`POST /v1/run` and `POST /v1/jobs`: one capability by name, with its input."""
+
+    capability: str = Field(min_length=1, max_length=64)
+    input: dict[str, Any] = Field(default_factory=dict)
